@@ -62,9 +62,10 @@ else
     }
     var billSummary = SupplierBillRegisterSummary.Calculate(bills);
     var importedTotals = GetImportedTotals();
-    var totalBillCount = billSummary.Count + xeroBills.Count;
+    var totalBillCount = billSummary.Count + xeroBills.Count + drafts.Count;
+    var totalBillValue = billSummary.Total + importedTotals.Total + drafts.Sum(DraftTotal);
     <div class="bill-summary">
-        <article><span>Total bills</span><strong>@access.Organisation.BaseCurrency @((billSummary.Total + importedTotals.Total).ToString("N2"))</strong><small>@totalBillCount bill@(totalBillCount == 1 ? "" : "s")</small></article>
+        <article><span>Total entries</span><strong>@access.Organisation.BaseCurrency @totalBillValue.ToString("N2")</strong><small>@totalBillCount posted or draft bill@(totalBillCount == 1 ? "" : "s")</small></article>
         <article><span>Outstanding</span><strong>@access.Organisation.BaseCurrency @((bills.Where(x => x.Status != BillStatus.Voided).Sum(x => x.Total - x.AmountPaid - x.AmountCredited) + importedTotals.Outstanding).ToString("N2"))</strong><small>Still to pay</small></article>
         <article class="@(OverdueTotal > 0 ? "needs-attention" : null)"><span>Overdue</span><strong>@access.Organisation.BaseCurrency @OverdueTotal.ToString("N2")</strong><small>@OverdueCount bill@(OverdueCount == 1 ? "" : "s") past due</small></article>
     </div>

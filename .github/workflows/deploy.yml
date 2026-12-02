@@ -44,7 +44,10 @@ jobs:
 
       - name: Run test suite
         shell: bash
-        run: /mnt/data/account-island/dotnet/dotnet test FijiAccounts.slnx --configuration Release
+        run: |
+          set -euo pipefail
+          /mnt/data/account-island/dotnet/dotnet test tests/FijiAccounts.Domain.Tests/FijiAccounts.Domain.Tests.csproj --configuration Release
+          /mnt/data/account-island/dotnet/dotnet test tests/FijiAccounts.Web.Tests/FijiAccounts.Web.Tests.csproj --configuration Release
 
       - name: Publish production application
         shell: bash

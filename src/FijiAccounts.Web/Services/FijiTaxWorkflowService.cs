@@ -544,21 +544,24 @@ public sealed class FijiTaxWorkflowService(
             });
         }
         var credits = await db.SupplierCreditNotes.AsNoTracking()
-            .Include(x => x.SupplierBill).ThenInclude(x => x.Supplier)
+            .Include(x => x.Supplier)
+            .Include(x => x.SupplierBill).ThenInclude(x => x!.Supplier)
             .Where(x => x.OrganisationId == filing.OrganisationId &&
                         x.CreditDate >= filing.PeriodStart && x.CreditDate <= filing.PeriodEnd &&
                         x.VatTotal != 0m)
             .ToListAsync(cancellationToken);
         foreach (var credit in credits)
         {
+            var supplier = credit.SupplierBill?.Supplier ?? credit.Supplier;
+            var sourceReference = credit.SupplierBill?.BillNumber ?? credit.CreditNoteNumber;
             filing.ScheduleLines.Add(new FijiTaxScheduleLine
             {
                 Kind = FijiTaxScheduleLineKind.VatInputCredit,
                 TransactionDate = credit.CreditDate,
-                CounterpartyName = credit.SupplierBill.Supplier.Name,
-                CounterpartyTin = credit.SupplierBill.Supplier.Tin,
+                CounterpartyName = supplier?.Name,
+                CounterpartyTin = supplier?.Tin,
                 Reference = credit.CreditNoteNumber,
-                Description = $"Form 5 input credit - {credit.SupplierBill.BillNumber}",
+                Description = $"Form 5 input credit - {sourceReference}",
                 GrossAmount = Round(-credit.Total),
                 TaxableAmount = Round(-credit.Subtotal),
                 TaxAmount = Round(-credit.VatTotal),
@@ -569,7 +572,8 @@ public sealed class FijiTaxWorkflowService(
             });
         }
         var reversals = await db.SupplierCreditNoteReversals.AsNoTracking()
-            .Include(x => x.SupplierCreditNote).ThenInclude(x => x.SupplierBill).ThenInclude(x => x.Supplier)
+            .Include(x => x.SupplierCreditNote).ThenInclude(x => x.Supplier)
+            .Include(x => x.SupplierCreditNote).ThenInclude(x => x.SupplierBill).ThenInclude(x => x!.Supplier)
             .Where(x => x.OrganisationId == filing.OrganisationId &&
                         x.ReversalDate >= filing.PeriodStart && x.ReversalDate <= filing.PeriodEnd &&
                         x.SupplierCreditNote.VatTotal != 0m)
@@ -577,14 +581,16 @@ public sealed class FijiTaxWorkflowService(
         foreach (var reversal in reversals)
         {
             var credit = reversal.SupplierCreditNote;
+            var supplier = credit.SupplierBill?.Supplier ?? credit.Supplier;
+            var sourceReference = credit.SupplierBill?.BillNumber ?? credit.CreditNoteNumber;
             filing.ScheduleLines.Add(new FijiTaxScheduleLine
             {
                 Kind = FijiTaxScheduleLineKind.VatInputCredit,
                 TransactionDate = reversal.ReversalDate,
-                CounterpartyName = credit.SupplierBill.Supplier.Name,
-                CounterpartyTin = credit.SupplierBill.Supplier.Tin,
+                CounterpartyName = supplier?.Name,
+                CounterpartyTin = supplier?.Tin,
                 Reference = credit.CreditNoteNumber,
-                Description = $"Reversed Form 5 input credit - {credit.SupplierBill.BillNumber}",
+                Description = $"Reversed Form 5 input credit - {sourceReference}",
                 GrossAmount = Round(credit.Total),
                 TaxableAmount = Round(credit.Subtotal),
                 TaxAmount = Round(credit.VatTotal),

@@ -227,6 +227,9 @@ public sealed class MobileAuthenticationIntegrationTests
                     ["MobileAuthentication:AndroidRedirectUri"] =
                         "https://client.example/callback/android"
                 }));
+            builder.ConfigureServices(services =>
+                services.AddSingleton<IDataProtectionProvider>(
+                    new EphemeralDataProtectionProvider()));
         }
 
         public override async ValueTask DisposeAsync()

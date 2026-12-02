@@ -22,4 +22,8 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v5
       - name: Run test suite
-        run: /mnt/data/account-island/dotnet/dotnet test FijiAccounts.slnx --configuration Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          /mnt/data/account-island/dotnet/dotnet test tests/FijiAccounts.Domain.Tests/FijiAccounts.Domain.Tests.csproj --configuration Release
+          /mnt/data/account-island/dotnet/dotnet test tests/FijiAccounts.Web.Tests/FijiAccounts.Web.Tests.csproj --configuration Release

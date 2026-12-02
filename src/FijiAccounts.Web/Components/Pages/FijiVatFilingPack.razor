@@ -36,6 +36,13 @@
         <label class="form-label w-100">Customs or reverse-charge payment evidence (date and receipt or bank reference)<InputText class="form-control" @bind-Value="form.PaymentEvidence" maxlength="500" /></label>
         <label class="form-label w-100">Adjustments and supporting schedules<InputTextArea class="form-control" @bind-Value="form.Notes" maxlength="2000" /></label>
         <p><strong>Net VAT payable / (refundable) · @Currency @Format(form.NetVat)</strong></p>
+        <p class="@(NetVatVariance == 0m ? "text-muted" : "alert alert-warning")">
+            Current local ledger net VAT: @Currency @Format(LocalNetVat).
+            @if (NetVatVariance != 0m)
+            {
+                <span>The prepared return differs by @Currency @Format(NetVatVariance). Review adjustments and saved figures before filing.</span>
+            }
+        </p>
         <div class="row">
             <label class="form-label col-md-6">External filing reference<InputText class="form-control" @bind-Value="form.FilingReference" maxlength="160" /></label>
             <label class="form-label col-md-6">Date filed in TPOS<InputDate class="form-control" @bind-Value="form.FiledOn" /></label>
@@ -89,6 +96,8 @@
     private FijiVatFigures local = null!;
     private bool reviewed, busy, loaded, failed;
     private string? message;
+    private decimal LocalNetVat => local.OutputVat - local.InputVat;
+    private decimal NetVatVariance => (form.NetVat ?? 0m) - LocalNetVat;
     private static string Format(decimal? amount) => amount?.ToString("N2") ?? "—";
 
     protected override async Task OnParametersSetAsync()
