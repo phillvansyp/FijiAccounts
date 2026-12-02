@@ -1,9 +1,12 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace FijiAccounts.Web.Data.Migrations;
 
+[DbContext(typeof(ApplicationDbContext))]
+[Migration("20261202060000_AddAccreditedSdcConfiguration")]
 public partial class AddAccreditedSdcConfiguration : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)

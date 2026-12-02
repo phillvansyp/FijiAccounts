@@ -4,12 +4,24 @@ using FijiAccounts.Web.Data;
 using FijiAccounts.Web.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 
 namespace FijiAccounts.Web.Tests;
 
 public sealed class OperationalReadinessTests
 {
+    [Fact]
+    public async Task Accredited_SDC_schema_migration_is_registered()
+    {
+        await using var test = await AccountingTestDatabase.CreateAsync();
+
+        var migrations = test.Db.GetService<IMigrationsAssembly>().Migrations;
+
+        Assert.Contains("20261202060000_AddAccreditedSdcConfiguration", migrations.Keys);
+    }
+
     [Fact]
     public async Task Database_verification_accepts_an_integral_SQLite_database()
     {

@@ -36,6 +36,7 @@ appsettings.Development.local.json
 secrets.json
 .env
 .env.*
+.gh-auth/
 
 # Logs and temporary files
 *.log
