@@ -48,6 +48,7 @@ customElements.define('passkey-submit', class extends HTMLElement {
             operation: this.getAttribute('operation'),
             name: this.getAttribute('name'),
             emailName: this.getAttribute('email-name'),
+            autoRequest: this.getAttribute('auto-request') === 'True',
             requestTokenName: this.getAttribute('request-token-name'),
             requestTokenValue: this.getAttribute('request-token-value'),
         };
@@ -59,7 +60,13 @@ customElements.define('passkey-submit', class extends HTMLElement {
             }
         });
 
-        this.tryAutofillPasskey();
+        if (this.attrs.autoRequest && this.attrs.operation === 'Request') {
+            // Start the platform authenticator as soon as the login page is ready.
+            // A cancellation is intentionally silent so password sign-in remains available.
+            queueMicrotask(() => this.obtainAndSubmitCredential(false, true));
+        } else {
+            this.tryAutofillPasskey();
+        }
     }
 
     disconnectedCallback() {
@@ -79,14 +86,14 @@ customElements.define('passkey-submit', class extends HTMLElement {
             return await createCredential(headers, signal);
         } else if (this.attrs.operation === 'Request') {
             const email = new FormData(this.internals.form).get(this.attrs.emailName);
-            const mediation = useConditionalMediation ? 'conditional' : undefined;
+            const mediation = useConditionalMediation ? 'conditional' : 'required';
             return await requestCredential(email, mediation, headers, signal);
         } else {
             throw new Error(`Unknown passkey operation '${this.attrs.operation}'.`);
         }
     }
 
-    async obtainAndSubmitCredential(useConditionalMediation = false) {
+    async obtainAndSubmitCredential(useConditionalMediation = false, silentFailure = false) {
         this.abortController?.abort();
         this.abortController = new AbortController();
         const signal = this.abortController.signal;
@@ -104,6 +111,10 @@ customElements.define('passkey-submit', class extends HTMLElement {
             if (useConditionalMediation) {
                 // An error occurred during conditional mediation, which is not user-initiated.
                 // We log the error in the console but do not relay it to the user.
+                return;
+            }
+            if (silentFailure) {
+                // The automatic initial prompt must not turn a cancellation into a login error.
                 return;
             }
             const errorMessage = error.name === 'NotAllowedError'
