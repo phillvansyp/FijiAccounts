@@ -9,6 +9,14 @@ public sealed class ImmutableDocumentStorageOptions
     public string Provider { get; set; } = DatabaseImmutableDocumentStore.ProviderName;
     public bool RequireNativeRetentionLock { get; set; } = true;
     public int RequiredRetentionYears { get; set; } = 7;
+    public AzureBlobImmutableDocumentOptions Azure { get; set; } = new();
+}
+
+public sealed class AzureBlobImmutableDocumentOptions
+{
+    public string ConnectionString { get; set; } = "";
+    public string ContainerName { get; set; } = "account-island-retained";
+    public string KeyPrefix { get; set; } = "fiji";
 }
 
 public sealed record ImmutableDocumentProviderCapabilities(

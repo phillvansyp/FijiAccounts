@@ -81,8 +81,8 @@ else
         </div>
         <div class="card-body">
             <p>
-                Enter labels copied from the active SDC environment. Account Island does not supply or guess these values.
-                Saving labels does not connect to FRCS.
+                Enter labels and identifiers copied from the accredited SDC and FRCS onboarding pack. Account Island does not supply or guess these values.
+                Saving configuration records readiness only; it does not connect to FRCS or submit invoices.
             </p>
             <EditForm Model="configurationModel" OnValidSubmit="SaveConfiguration" FormName="fiscalisation-configuration">
                 <div class="row g-3">
@@ -101,6 +101,55 @@ else
                     <div class="col-md-6">
                         <label class="form-label">Out-of-scope SDC label</label>
                         <input class="form-control" @bind="configurationModel.OutOfScopeTaxLabel" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Accredited SDC provider</label>
+                        <input class="form-control" @bind="configurationModel.AccreditedProviderName" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Submission endpoint</label>
+                        <input class="form-control" type="url" @bind="configurationModel.SubmissionEndpoint" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">SDC environment</label>
+                        <InputSelect class="form-select" @bind-Value="configurationModel.Environment" disabled="@(!canManage)">
+                            @foreach (var environment in Enum.GetValues<FiscalisationEnvironment>())
+                            {
+                                <option value="@environment">@environment</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">FRCS tax account number</label>
+                        <input class="form-control" @bind="configurationModel.FrcsTaxAccountNumber" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Effective from</label>
+                        <InputDate class="form-control" @bind-Value="configurationModel.EffectiveFrom" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Merchant identifier</label>
+                        <input class="form-control" @bind="configurationModel.MerchantIdentifier" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">SDC identifier</label>
+                        <input class="form-control" @bind="configurationModel.SdcIdentifier" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Terminal identifier</label>
+                        <input class="form-control" @bind="configurationModel.TerminalIdentifier" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Accreditation reference</label>
+                        <input class="form-control" @bind="configurationModel.AccreditationReference" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Credential reference</label>
+                        <input class="form-control" placeholder="Secret-manager key only" @bind="configurationModel.CredentialReference" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Certificate thumbprint</label>
+                        <input class="form-control" @bind="configurationModel.CertificateThumbprint" @bind:event="oninput" disabled="@(!canManage)" />
                     </div>
                     <div class="col-md-6">
                         <label class="form-label">Default payment type</label>
@@ -196,6 +245,17 @@ else
         configurationModel.ZeroRatedTaxLabel = configuration?.ZeroRatedTaxLabel;
         configurationModel.ExemptTaxLabel = configuration?.ExemptTaxLabel;
         configurationModel.OutOfScopeTaxLabel = configuration?.OutOfScopeTaxLabel;
+        configurationModel.AccreditedProviderName = configuration?.AccreditedProviderName;
+        configurationModel.SubmissionEndpoint = configuration?.SubmissionEndpoint;
+        configurationModel.Environment = configuration?.Environment ?? FiscalisationEnvironment.Sandbox;
+        configurationModel.FrcsTaxAccountNumber = configuration?.FrcsTaxAccountNumber;
+        configurationModel.MerchantIdentifier = configuration?.MerchantIdentifier;
+        configurationModel.SdcIdentifier = configuration?.SdcIdentifier;
+        configurationModel.TerminalIdentifier = configuration?.TerminalIdentifier;
+        configurationModel.AccreditationReference = configuration?.AccreditationReference;
+        configurationModel.CredentialReference = configuration?.CredentialReference;
+        configurationModel.CertificateThumbprint = configuration?.CertificateThumbprint;
+        configurationModel.EffectiveFrom = configuration?.EffectiveFrom;
 
         var loadedRecords = await Db.FiscalisationRecords.AsNoTracking()
             .Include(x => x.SalesInvoice)
@@ -223,7 +283,19 @@ else
                     configurationModel.StandardTaxLabel,
                     configurationModel.ZeroRatedTaxLabel,
                     configurationModel.ExemptTaxLabel,
-                    configurationModel.OutOfScopeTaxLabel));
+                    configurationModel.OutOfScopeTaxLabel,
+                    configurationModel.AccreditedProviderName,
+                    configurationModel.SubmissionEndpoint,
+                    configurationModel.Environment,
+                    configurationModel.FrcsTaxAccountNumber,
+                    configurationModel.MerchantIdentifier,
+                    configurationModel.SdcIdentifier,
+                    configurationModel.TerminalIdentifier,
+                    configurationModel.AccreditationReference,
+                    configurationModel.CredentialReference,
+                    configurationModel.CertificateThumbprint,
+                    configurationModel.EffectiveFrom,
+                    configurationModel.LiveSubmissionEnabled));
             configurationModel.IsEnabled = saved.IsEnabled;
             statusMessage = saved.IsEnabled
                 ? "Development simulator gate enabled. No FRCS connection was made."
@@ -295,5 +367,17 @@ else
         public string? ZeroRatedTaxLabel { get; set; }
         public string? ExemptTaxLabel { get; set; }
         public string? OutOfScopeTaxLabel { get; set; }
+        public string? AccreditedProviderName { get; set; }
+        public string? SubmissionEndpoint { get; set; }
+        public FiscalisationEnvironment Environment { get; set; } = FiscalisationEnvironment.Sandbox;
+        public string? FrcsTaxAccountNumber { get; set; }
+        public string? MerchantIdentifier { get; set; }
+        public string? SdcIdentifier { get; set; }
+        public string? TerminalIdentifier { get; set; }
+        public string? AccreditationReference { get; set; }
+        public string? CredentialReference { get; set; }
+        public string? CertificateThumbprint { get; set; }
+        public DateOnly? EffectiveFrom { get; set; }
+        public bool LiveSubmissionEnabled { get; set; }
     }
 }

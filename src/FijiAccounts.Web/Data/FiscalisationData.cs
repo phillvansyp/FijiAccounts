@@ -12,6 +12,12 @@ public enum FiscalisationStatus
     Accepted
 }
 
+public enum FiscalisationEnvironment
+{
+    Sandbox,
+    Production
+}
+
 public enum FiscalSourceDocumentKind
 {
     SalesInvoice,
@@ -61,6 +67,20 @@ public sealed class FiscalisationConfiguration
     [MaxLength(80)] public string? ZeroRatedTaxLabel { get; set; }
     [MaxLength(80)] public string? ExemptTaxLabel { get; set; }
     [MaxLength(80)] public string? OutOfScopeTaxLabel { get; set; }
+    [MaxLength(160)] public string? AccreditedProviderName { get; set; }
+    [MaxLength(500)] public string? SubmissionEndpoint { get; set; }
+    public FiscalisationEnvironment Environment { get; set; } = FiscalisationEnvironment.Sandbox;
+    [MaxLength(80)] public string? FrcsTaxAccountNumber { get; set; }
+    [MaxLength(120)] public string? MerchantIdentifier { get; set; }
+    [MaxLength(120)] public string? SdcIdentifier { get; set; }
+    [MaxLength(120)] public string? TerminalIdentifier { get; set; }
+    [MaxLength(160)] public string? AccreditationReference { get; set; }
+    [MaxLength(200)] public string? CredentialReference { get; set; }
+    [MaxLength(160)] public string? CertificateThumbprint { get; set; }
+    public DateOnly? EffectiveFrom { get; set; }
+    public bool LiveSubmissionEnabled { get; set; }
+    public DateTimeOffset? ConnectionVerifiedAt { get; set; }
+    [MaxLength(450)] public string? ConnectionVerifiedByUserId { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     [MaxLength(450)] public string? UpdatedByUserId { get; set; }
 }

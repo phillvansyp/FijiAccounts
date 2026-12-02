@@ -62,6 +62,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         Set<FiscalisationRecord>();
     public DbSet<FiscalisationConfiguration> FiscalisationConfigurations =>
         Set<FiscalisationConfiguration>();
+    public DbSet<FijiTaxRuleApproval> FijiTaxRuleApprovals => Set<FijiTaxRuleApproval>();
+    public DbSet<FijiTaxFiling> FijiTaxFilings => Set<FijiTaxFiling>();
+    public DbSet<FijiTaxScheduleLine> FijiTaxScheduleLines => Set<FijiTaxScheduleLine>();
     public DbSet<MobileIdempotencyRecord> MobileIdempotencyRecords =>
         Set<MobileIdempotencyRecord>();
     public DbSet<MobileDeviceSession> MobileDeviceSessions =>
@@ -1519,6 +1522,49 @@ builder.Entity<FixedAsset>()
             .WithOne()
             .HasForeignKey<FiscalisationConfiguration>(x => x.OrganisationId)
             .OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<FijiTaxRuleApproval>()
+            .HasIndex(x => new { x.OrganisationId, x.TaxType, x.RuleVersion })
+            .IsUnique();
+        builder.Entity<FijiTaxRuleApproval>()
+            .HasOne(x => x.Organisation)
+            .WithMany()
+            .HasForeignKey(x => x.OrganisationId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<FijiTaxFiling>()
+            .HasIndex(x => new { x.OrganisationId, x.TaxType, x.PeriodStart, x.PeriodEnd })
+            .IsUnique();
+        builder.Entity<FijiTaxFiling>()
+            .HasIndex(x => new { x.OrganisationId, x.Status, x.DueDate });
+        builder.Entity<FijiTaxFiling>()
+            .HasOne(x => x.Organisation)
+            .WithMany()
+            .HasForeignKey(x => x.OrganisationId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<FijiTaxFiling>()
+            .HasOne(x => x.RuleApproval)
+            .WithMany(x => x.Filings)
+            .HasForeignKey(x => x.RuleApprovalId)
+            .OnDelete(DeleteBehavior.Restrict);
+        foreach (var property in new[]
+        {
+            nameof(FijiTaxFiling.GrossAmount), nameof(FijiTaxFiling.TaxableAmount),
+            nameof(FijiTaxFiling.TaxAmount), nameof(FijiTaxFiling.CreditsAmount),
+            nameof(FijiTaxFiling.NetAmount)
+        })
+        {
+            builder.Entity<FijiTaxFiling>().Property(property).HasPrecision(18, 2);
+        }
+        builder.Entity<FijiTaxScheduleLine>()
+            .HasIndex(x => new { x.FijiTaxFilingId, x.TransactionDate });
+        builder.Entity<FijiTaxScheduleLine>()
+            .HasOne(x => x.FijiTaxFiling)
+            .WithMany(x => x.ScheduleLines)
+            .HasForeignKey(x => x.FijiTaxFilingId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<FijiTaxScheduleLine>().Property(x => x.GrossAmount).HasPrecision(18, 2);
+        builder.Entity<FijiTaxScheduleLine>().Property(x => x.TaxableAmount).HasPrecision(18, 2);
+        builder.Entity<FijiTaxScheduleLine>().Property(x => x.TaxAmount).HasPrecision(18, 2);
+        builder.Entity<FijiTaxScheduleLine>().Property(x => x.Rate).HasPrecision(9, 6);
         builder.Entity<PayrollIslandConnection>()
             .HasIndex(x => x.OrganisationId)
             .IsUnique();

@@ -13,7 +13,19 @@ public sealed record UpdateFiscalisationConfigurationRequest(
     string? StandardTaxLabel,
     string? ZeroRatedTaxLabel,
     string? ExemptTaxLabel,
-    string? OutOfScopeTaxLabel);
+    string? OutOfScopeTaxLabel,
+    string? AccreditedProviderName = null,
+    string? SubmissionEndpoint = null,
+    FiscalisationEnvironment Environment = FiscalisationEnvironment.Sandbox,
+    string? FrcsTaxAccountNumber = null,
+    string? MerchantIdentifier = null,
+    string? SdcIdentifier = null,
+    string? TerminalIdentifier = null,
+    string? AccreditationReference = null,
+    string? CredentialReference = null,
+    string? CertificateThumbprint = null,
+    DateOnly? EffectiveFrom = null,
+    bool LiveSubmissionEnabled = false);
 
 public sealed class FiscalisationConfigurationService(
     ApplicationDbContext db,
@@ -59,6 +71,29 @@ public sealed class FiscalisationConfigurationService(
         if (!Enum.IsDefined(request.DefaultPaymentType))
         {
             throw new InvalidOperationException("Select a valid default payment type.");
+        }
+        if (!Enum.IsDefined(request.Environment))
+        {
+            throw new InvalidOperationException("Select a valid SDC environment.");
+        }
+
+        var providerName = Optional(request.AccreditedProviderName, 160, "accredited SDC provider");
+        var endpoint = Optional(request.SubmissionEndpoint, 500, "submission endpoint");
+        var taxAccount = Optional(request.FrcsTaxAccountNumber, 80, "FRCS tax account number");
+        var merchant = Optional(request.MerchantIdentifier, 120, "merchant identifier");
+        var sdc = Optional(request.SdcIdentifier, 120, "SDC identifier");
+        var terminal = Optional(request.TerminalIdentifier, 120, "terminal identifier");
+        var accreditation = Optional(request.AccreditationReference, 160, "accreditation reference");
+        var credential = Optional(request.CredentialReference, 200, "credential reference");
+        var thumbprint = Optional(request.CertificateThumbprint, 160, "certificate thumbprint");
+        if (request.LiveSubmissionEnabled)
+        {
+            if (request.Environment != FiscalisationEnvironment.Production)
+                throw new InvalidOperationException("Live submission requires the Production SDC environment.");
+            if (new[] { providerName, endpoint, taxAccount, merchant, sdc, terminal, accreditation, credential, thumbprint }
+                .Any(string.IsNullOrWhiteSpace) || request.EffectiveFrom is null)
+                throw new InvalidOperationException("Complete the accredited SDC, FRCS account, credential reference, certificate and effective-date fields before enabling live submission.");
+            throw new InvalidOperationException("Live submission is not enabled until an accredited SDC adapter and verified FRCS connection are installed.");
         }
 
         var labels = new
@@ -109,6 +144,18 @@ public sealed class FiscalisationConfigurationService(
         configuration.ZeroRatedTaxLabel = labels.ZeroRated;
         configuration.ExemptTaxLabel = labels.Exempt;
         configuration.OutOfScopeTaxLabel = labels.OutOfScope;
+        configuration.AccreditedProviderName = providerName;
+        configuration.SubmissionEndpoint = endpoint;
+        configuration.Environment = request.Environment;
+        configuration.FrcsTaxAccountNumber = taxAccount;
+        configuration.MerchantIdentifier = merchant;
+        configuration.SdcIdentifier = sdc;
+        configuration.TerminalIdentifier = terminal;
+        configuration.AccreditationReference = accreditation;
+        configuration.CredentialReference = credential;
+        configuration.CertificateThumbprint = thumbprint;
+        configuration.EffectiveFrom = request.EffectiveFrom;
+        configuration.LiveSubmissionEnabled = false;
         configuration.UpdatedAt = DateTimeOffset.UtcNow;
         configuration.UpdatedByUserId = userId;
 
@@ -160,6 +207,14 @@ public sealed class FiscalisationConfigurationService(
         {
             throw new InvalidOperationException("SDC tax labels cannot exceed 80 characters.");
         }
+        return result;
+    }
+
+    private static string? Optional(string? value, int max, string label)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var result = value.Trim();
+        if (result.Length > max) throw new InvalidOperationException($"The {label} cannot exceed {max} characters.");
         return result;
     }
 

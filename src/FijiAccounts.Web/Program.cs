@@ -287,7 +287,15 @@ builder.Services.AddScoped<DatabaseImmutableDocumentStore>();
 builder.Services.AddScoped<IImmutableDocumentStore>(services =>
     services.GetRequiredService<DatabaseImmutableDocumentStore>());
 builder.Services.AddScoped<IImmutableDocumentProviderDiagnostics>(services =>
-    services.GetRequiredService<DatabaseImmutableDocumentStore>());
+{
+    var configured = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<ImmutableDocumentStorageOptions>>().Value;
+    return configured.Provider.Equals("azure-blob", StringComparison.OrdinalIgnoreCase)
+        ? services.GetRequiredService<AzureBlobImmutableDocumentProvider>()
+        : services.GetRequiredService<DatabaseImmutableDocumentStore>();
+});
+builder.Services.AddScoped<AzureBlobImmutableDocumentProvider>();
+builder.Services.AddScoped<IExternalImmutableDocumentProvider>(services =>
+    services.GetRequiredService<AzureBlobImmutableDocumentProvider>());
 builder.Services.AddScoped<ImmutableDocumentStorageReadinessService>();
 builder.Services.AddScoped<ImmutableDocumentBackfillService>();
 builder.Services.AddScoped<ImmutableDocumentIntegrityService>();
@@ -301,6 +309,7 @@ builder.Services.AddScoped<FinancialIntelligenceService>();
 builder.Services.AddScoped<CashRunwayService>();
 builder.Services.AddScoped<VatWorkpaperService>();
 builder.Services.AddScoped<FijiVatFilingService>();
+builder.Services.AddScoped<FijiTaxWorkflowService>();
 builder.Services.AddScoped<ExternalFiscalReceiptService>();
 builder.Services.AddScoped<NewZealandGstReturnService>();
 builder.Services.AddScoped<VatTurnoverMonitorService>();

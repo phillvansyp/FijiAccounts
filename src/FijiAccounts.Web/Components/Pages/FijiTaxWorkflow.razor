@@ -1,0 +1,524 @@
+@page "/o/{OrganisationId:guid}/tax/filings"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using FijiAccounts.Web.Data
+@using FijiAccounts.Web.Services
+@inject FijiTaxWorkflowService Workflow
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Fiji tax filing workflows · Account Island</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Fiji compliance workpapers</p>
+        <h1>Tax filing workflows</h1>
+        <p class="page-intro">Prepare CIT, FBT, provisional tax, VAT, PAYE/FNPF/FNU, withholding, RIWT, CGT and levy workpapers for practitioner review.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="@($"/o/{OrganisationId}/tax")">Back to tax centre</a>
+</div>
+
+<section class="mt-5" aria-labelledby="fiji-tax-workflow-heading">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <p class="eyebrow mb-1">Practitioner-gated workpapers</p>
+            <h2 id="fiji-tax-workflow-heading" class="h3">Fiji filing and handover centre</h2>
+            <p class="text-secondary mb-0">
+                Prepare schedules from the ledger, VAT and posted Payroll Island imports. Account Island never submits
+                these workpapers to FRCS, FNPF or FNU.
+            </p>
+        </div>
+        <button class="btn btn-outline-secondary no-print" @onclick="RefreshAsync" disabled="@busy">Refresh</button>
+    </div>
+
+    @if (message is not null)
+    {
+        <div class="alert @(isError ? "alert-danger" : "alert-success")">@message</div>
+    }
+
+    <div class="alert alert-warning">
+        <strong>Professional review is mandatory.</strong> An engaged accounting-practice practitioner must approve
+        the effective-dated rule pack and separately approve each prepared filing. “Ready” means ready for an external
+        handover only; it does not mean filed or paid.
+    </div>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Rule-pack readiness</strong></div>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead><tr><th>Workpaper</th><th>Version</th><th>Practitioner control</th></tr></thead>
+                <tbody>
+                @foreach (var item in readiness)
+                {
+                    <tr>
+                        <td>@TaxTypeText(item.TaxType)</td>
+                        <td><code>@item.RuleVersion</code></td>
+                        <td>
+                            @if (item.IsPractitionerApproved)
+                            {
+                                <span class="badge text-bg-success">Approved</span>
+                                <span class="small ms-2">@item.ReviewReference</span>
+                            }
+                            else
+                            {
+                                <span class="badge text-bg-warning">Review required</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-body border-top no-print">
+            <EditForm Model="ruleApproval" OnValidSubmit="ApproveRuleAsync" FormName="fiji-rule-approval">
+                <DataAnnotationsValidator />
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label">Rule pack</label>
+                        <InputSelect class="form-select" @bind-Value="ruleApproval.TaxType">
+                            @foreach (var type in Enum.GetValues<FijiTaxType>())
+                            {
+                                <option value="@type">@TaxTypeText(type)</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Practitioner review reference</label>
+                        <InputText class="form-control" @bind-Value="ruleApproval.Reference" />
+                        <ValidationMessage For="@(() => ruleApproval.Reference)" />
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-outline-primary w-100" disabled="@busy">Approve rule pack</button>
+                    </div>
+                </div>
+                <div class="form-text">This action is accepted only for a practitioner in an active Accountant or Full engagement.</div>
+            </EditForm>
+        </div>
+    </section>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Start a workpaper</strong></div>
+        <div class="card-body no-print">
+            <EditForm Model="newFiling" OnValidSubmit="CreateDraftAsync" FormName="fiji-tax-filing-create">
+                <div class="row g-3 align-items-end">
+                    <div class="col-lg-3">
+                        <label class="form-label">Workpaper</label>
+                        <InputSelect class="form-select" @bind-Value="newFiling.TaxType">
+                            @foreach (var type in Enum.GetValues<FijiTaxType>())
+                            {
+                                <option value="@type">@TaxTypeText(type)</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-lg-2"><label class="form-label">From</label><InputDate class="form-control" @bind-Value="newFiling.PeriodStart" /></div>
+                    <div class="col-lg-2"><label class="form-label">To</label><InputDate class="form-control" @bind-Value="newFiling.PeriodEnd" /></div>
+                    <div class="col-lg-2"><label class="form-label">Due date (optional)</label><InputDate class="form-control" @bind-Value="newFiling.DueDate" /></div>
+                    <div class="col-lg-3"><button class="btn btn-primary w-100" disabled="@busy">Create draft</button></div>
+                </div>
+            </EditForm>
+        </div>
+    </section>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Filing register</strong></div>
+        @if (filings.Count == 0)
+        {
+            <div class="card-body text-secondary">No Fiji tax workpapers have been created.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead><tr><th>Workpaper</th><th>Period</th><th>Due</th><th>Status</th><th class="text-end">Net</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var filing in filings)
+                    {
+                        <tr class="@(selected?.Id == filing.Id ? "table-active" : null)">
+                            <td>@TaxTypeText(filing.TaxType)</td>
+                            <td>@filing.PeriodStart.ToString("dd MMM yyyy") - @filing.PeriodEnd.ToString("dd MMM yyyy")</td>
+                            <td>@filing.DueDate.ToString("dd MMM yyyy")</td>
+                            <td><span class="badge @StatusClass(filing.Status)">@StatusText(filing.Status)</span></td>
+                            <td class="text-end">@Currency @filing.NetAmount.ToString("N2")</td>
+                            <td class="text-end"><button class="btn btn-sm btn-outline-primary" @onclick="() => SelectAsync(filing.Id)">Open</button></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @if (selected is not null)
+    {
+        <section class="card mb-4">
+            <div class="card-header d-flex flex-wrap justify-content-between gap-2">
+                <strong>@TaxTypeText(selected.TaxType)</strong>
+                <span>@selected.PeriodStart.ToString("dd MMM yyyy") - @selected.PeriodEnd.ToString("dd MMM yyyy")</span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3 mb-4">
+                    <div class="col-sm-6 col-lg-3"><span class="text-secondary d-block">Gross</span><strong>@Currency @selected.GrossAmount.ToString("N2")</strong></div>
+                    <div class="col-sm-6 col-lg-3"><span class="text-secondary d-block">Taxable</span><strong>@Currency @selected.TaxableAmount.ToString("N2")</strong></div>
+                    <div class="col-sm-6 col-lg-3"><span class="text-secondary d-block">Tax / obligation</span><strong>@Currency @selected.TaxAmount.ToString("N2")</strong></div>
+                    <div class="col-sm-6 col-lg-3"><span class="text-secondary d-block">Net</span><strong>@Currency @selected.NetAmount.ToString("N2")</strong></div>
+                </div>
+
+                @if (selected.RuleVersion is not null)
+                {
+                    <p class="small text-secondary">Rule <code>@selected.RuleVersion</code> · source snapshot <code>@selected.SourceSha256</code></p>
+                }
+
+                <div class="table-responsive mb-4">
+                    <table class="table table-sm align-middle">
+                        <thead><tr><th>Date</th><th>Evidence</th><th>Description</th><th>Reference / TIN</th><th class="text-end">Gross</th><th class="text-end">Tax</th><th></th></tr></thead>
+                        <tbody>
+                        @if (selected.ScheduleLines.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-secondary">No schedule lines. Add applicable evidence or prepare to derive source records.</td></tr>
+                        }
+                        @foreach (var line in selected.ScheduleLines.OrderBy(x => x.TransactionDate).ThenBy(x => x.Description))
+                        {
+                            <tr>
+                                <td>@line.TransactionDate.ToString("dd MMM yyyy")</td>
+                                <td>@LineKindText(line.Kind)</td>
+                                <td>@line.Description @(line.IsExempt ? "(exempt)" : null)</td>
+                                <td>@(line.Reference ?? "-")<br /><small>@(line.CounterpartyTin ?? "")</small></td>
+                                <td class="text-end">@line.GrossAmount.ToString("N2")</td>
+                                <td class="text-end">@line.TaxAmount.ToString("N2")</td>
+                                <td class="text-end">
+                                    @if (line.IsManual && IsEditable(selected))
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger no-print" @onclick="() => RemoveLineAsync(line.Id)" disabled="@busy">Remove</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (IsEditable(selected) && AllowedKinds.Count > 0)
+                {
+                    <EditForm Model="newLine" OnValidSubmit="AddLineAsync" FormName="fiji-tax-schedule-line" class="border rounded p-3 mb-4 no-print">
+                        <DataAnnotationsValidator />
+                        <h3 class="h6">Add practitioner workpaper evidence</h3>
+                        <div class="row g-3">
+                            <div class="col-md-3"><label class="form-label">Evidence type</label><InputSelect class="form-select" @bind-Value="newLine.Kind">@foreach (var kind in AllowedKinds) { <option value="@kind">@LineKindText(kind)</option> }</InputSelect></div>
+                            <div class="col-md-3"><label class="form-label">Date</label><InputDate class="form-control" @bind-Value="newLine.TransactionDate" /></div>
+                            <div class="col-md-6"><label class="form-label">Description</label><InputText class="form-control" @bind-Value="newLine.Description" /><ValidationMessage For="@(() => newLine.Description)" /></div>
+                            <div class="col-md-3"><label class="form-label">Gross / proceeds</label><InputNumber class="form-control" @bind-Value="newLine.GrossAmount" /></div>
+                            <div class="col-md-3"><label class="form-label">Taxable amount (optional)</label><InputNumber class="form-control" @bind-Value="newLine.TaxableAmount" /></div>
+                            <div class="col-md-3"><label class="form-label">Rate as decimal</label><InputNumber class="form-control" @bind-Value="newLine.Rate" /></div>
+                            @if (selected.TaxType == FijiTaxType.CorporateIncomeTax)
+                            {
+                                <div class="col-md-3"><label class="form-label">Tax credit</label><InputNumber class="form-control" @bind-Value="newLine.TaxAmount" /></div>
+                            }
+                            <div class="col-md-3"><label class="form-label">Reference</label><InputText class="form-control" @bind-Value="newLine.Reference" /></div>
+                            <div class="col-md-3"><label class="form-label">Counterparty</label><InputText class="form-control" @bind-Value="newLine.CounterpartyName" /></div>
+                            <div class="col-md-3"><label class="form-label">Counterparty TIN</label><InputText class="form-control" @bind-Value="newLine.CounterpartyTin" /></div>
+                            @if (selected.TaxType == FijiTaxType.CapitalGainsTax)
+                            {
+                                <div class="col-md-3"><label class="form-label">Cost base</label><InputNumber class="form-control" @bind-Value="newLine.CostBase" /></div>
+                                <div class="col-md-3"><label class="form-label">Disposal costs</label><InputNumber class="form-control" @bind-Value="newLine.DisposalCosts" /></div>
+                            }
+                            <div class="col-md-3 d-flex align-items-end"><div class="form-check mb-2"><InputCheckbox class="form-check-input" @bind-Value="newLine.IsExempt" /><label class="form-check-label">Exempt / not applicable</label></div></div>
+                        </div>
+                        <button class="btn btn-outline-primary mt-3" disabled="@busy">Add evidence</button>
+                    </EditForm>
+                }
+
+                <div class="d-flex flex-wrap gap-2 no-print">
+                    @if (IsEditable(selected))
+                    {
+                        <button class="btn btn-primary" @onclick="PrepareAsync" disabled="@busy">Prepare and send for review</button>
+                    }
+                    @if (selected.Status == FijiTaxFilingStatus.PractitionerApproved)
+                    {
+                        <button class="btn btn-primary" @onclick="MarkReadyAsync" disabled="@busy">Mark ready for external handover</button>
+                    }
+                </div>
+
+                @if (selected.Status == FijiTaxFilingStatus.AwaitingPractitionerReview)
+                {
+                    <EditForm Model="review" OnValidSubmit="ApproveFilingAsync" FormName="fiji-tax-practitioner-review" class="border rounded p-3 mt-4 no-print">
+                        <DataAnnotationsValidator />
+                        <h3 class="h6">Practitioner review</h3>
+                        <label class="form-label">Approval reference or change notes</label>
+                        <InputTextArea class="form-control" @bind-Value="review.Text" />
+                        <ValidationMessage For="@(() => review.Text)" />
+                        <div class="d-flex gap-2 mt-3">
+                            <button class="btn btn-success" disabled="@busy">Approve filing</button>
+                            <button type="button" class="btn btn-outline-danger" @onclick="RequestChangesAsync" disabled="@busy">Request changes</button>
+                        </div>
+                    </EditForm>
+                }
+
+                @if (selected.Status == FijiTaxFilingStatus.ReadyForExternalFiling)
+                {
+                    <EditForm Model="externalRecord" OnValidSubmit="RecordFiledAsync" FormName="fiji-tax-external-filing" class="border rounded p-3 mt-4 no-print">
+                        <DataAnnotationsValidator />
+                        <h3 class="h6">Record filing completed outside Account Island</h3>
+                        <p class="small text-secondary">Enter a reference only after a person has filed through the applicable authority channel.</p>
+                        <InputText class="form-control" @bind-Value="externalRecord.Reference" placeholder="External filing reference" />
+                        <ValidationMessage For="@(() => externalRecord.Reference)" />
+                        <button class="btn btn-outline-primary mt-3" disabled="@busy">Record external filing</button>
+                    </EditForm>
+                }
+
+                @if (selected.Status == FijiTaxFilingStatus.FiledExternally)
+                {
+                    <EditForm Model="externalRecord" OnValidSubmit="RecordPaidAsync" FormName="fiji-tax-external-payment" class="border rounded p-3 mt-4 no-print">
+                        <DataAnnotationsValidator />
+                        <h3 class="h6">Record payment completed outside Account Island</h3>
+                        <InputText class="form-control" @bind-Value="externalRecord.Reference" placeholder="External payment reference" />
+                        <ValidationMessage For="@(() => externalRecord.Reference)" />
+                        <button class="btn btn-outline-primary mt-3" disabled="@busy">Record external payment</button>
+                    </EditForm>
+                }
+            </div>
+        </section>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid OrganisationId { get; set; }
+    [Parameter, EditorRequired] public string UserId { get; set; } = "";
+    [Parameter, EditorRequired] public string Currency { get; set; } = "FJD";
+
+    private List<FijiTaxRuleReadiness> readiness = [];
+    private List<FijiTaxFiling> filings = [];
+    private FijiTaxFiling? selected;
+    private readonly RuleApprovalModel ruleApproval = new();
+    private readonly FilingModel newFiling = FilingModel.Default();
+    private LineModel newLine = new();
+    private readonly TextModel review = new();
+    private readonly TextModel externalRecord = new();
+    private bool busy;
+    private bool isError;
+    private string? message;
+
+    private IReadOnlyList<FijiTaxScheduleLineKind> AllowedKinds => selected is null
+        ? []
+        : FijiTaxWorkflowService.AllowedManualKinds(selected.TaxType);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.IsNullOrWhiteSpace(UserId))
+        {
+            var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            UserId = UserManager.GetUserId(state.User) ?? "";
+        }
+        Currency = string.IsNullOrWhiteSpace(Currency) ? "FJD" : Currency;
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (string.IsNullOrWhiteSpace(UserId)) return;
+        await RunAsync(async () =>
+        {
+            readiness = await Workflow.GetRuleReadinessAsync(UserId, OrganisationId, DateOnly.FromDateTime(DateTime.Today));
+            filings = await Workflow.ListAsync(UserId, OrganisationId);
+            if (selected is not null)
+            {
+                var id = selected.Id;
+                selected = filings.Any(x => x.Id == id) ? await Workflow.GetAsync(UserId, OrganisationId, id) : null;
+            }
+        }, showSuccess: false);
+    }
+
+    private async Task SelectAsync(Guid id)
+    {
+        await RunAsync(async () =>
+        {
+            selected = await Workflow.GetAsync(UserId, OrganisationId, id);
+            ResetLineModel();
+        }, showSuccess: false);
+    }
+
+    private async Task ApproveRuleAsync() => await RunAndRefreshAsync(
+        () => Workflow.ApproveRuleAsync(UserId, OrganisationId, ruleApproval.TaxType,
+            DateOnly.FromDateTime(DateTime.Today), ruleApproval.Reference),
+        "Rule pack approval recorded.");
+
+    private async Task CreateDraftAsync() => await RunAndRefreshAsync(async () =>
+    {
+        var filing = await Workflow.CreateDraftAsync(UserId, OrganisationId, newFiling.TaxType,
+            newFiling.PeriodStart, newFiling.PeriodEnd, newFiling.DueDate);
+        selected = await Workflow.GetAsync(UserId, OrganisationId, filing.Id);
+        ResetLineModel();
+    }, "Draft workpaper created.");
+
+    private async Task AddLineAsync() => await RunAndRefreshAsync(
+        () => Workflow.AddManualLineAsync(UserId, OrganisationId, selected!.Id,
+            new FijiTaxScheduleLineRequest(newLine.Kind, newLine.TransactionDate, newLine.Description,
+                newLine.GrossAmount, newLine.TaxableAmount, newLine.Rate, newLine.IsExempt,
+                newLine.CounterpartyName, newLine.CounterpartyTin, newLine.Reference,
+                newLine.CostBase, newLine.DisposalCosts, newLine.TaxAmount)),
+        "Evidence added.", resetLine: true);
+
+    private async Task RemoveLineAsync(Guid id) => await RunAndRefreshAsync(
+        () => Workflow.RemoveManualLineAsync(UserId, OrganisationId, selected!.Id, id),
+        "Evidence removed.");
+
+    private async Task PrepareAsync() => await RunAndRefreshAsync(
+        () => Workflow.PrepareAsync(UserId, OrganisationId, selected!.Id),
+        "Workpaper prepared and sent for practitioner review.");
+
+    private async Task ApproveFilingAsync() => await RunAndRefreshAsync(
+        () => Workflow.ReviewAsync(UserId, OrganisationId, selected!.Id, true, review.Text),
+        "Practitioner approval recorded.");
+
+    private async Task RequestChangesAsync() => await RunAndRefreshAsync(
+        () => Workflow.ReviewAsync(UserId, OrganisationId, selected!.Id, false, review.Text),
+        "Changes requested.");
+
+    private async Task MarkReadyAsync() => await RunAndRefreshAsync(
+        () => Workflow.MarkReadyAsync(UserId, OrganisationId, selected!.Id),
+        "Workpaper marked ready for external handover. Nothing was submitted.");
+
+    private async Task RecordFiledAsync() => await RunAndRefreshAsync(
+        () => Workflow.RecordFiledExternallyAsync(UserId, OrganisationId, selected!.Id, externalRecord.Reference),
+        "External filing reference recorded. Account Island did not submit it.");
+
+    private async Task RecordPaidAsync() => await RunAndRefreshAsync(
+        () => Workflow.RecordPaidExternallyAsync(UserId, OrganisationId, selected!.Id, externalRecord.Reference),
+        "External payment reference recorded. Account Island did not make the payment.");
+
+    private async Task RunAndRefreshAsync(Func<Task> action, string success, bool resetLine = false)
+    {
+        await RunAsync(action, success);
+        if (!isError)
+        {
+            readiness = await Workflow.GetRuleReadinessAsync(UserId, OrganisationId, DateOnly.FromDateTime(DateTime.Today));
+            filings = await Workflow.ListAsync(UserId, OrganisationId);
+            if (selected is not null) selected = await Workflow.GetAsync(UserId, OrganisationId, selected.Id);
+            if (resetLine) ResetLineModel();
+            review.Text = "";
+            externalRecord.Reference = "";
+        }
+    }
+
+    private async Task RunAsync(Func<Task> action, string? success = null, bool showSuccess = true)
+    {
+        busy = true;
+        message = null;
+        try
+        {
+            await action();
+            isError = false;
+            if (showSuccess) message = success;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+        {
+            isError = true;
+            message = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void ResetLineModel()
+    {
+        var kind = AllowedKinds.FirstOrDefault();
+        newLine = new LineModel { Kind = kind, TransactionDate = selected?.PeriodEnd ?? DateOnly.FromDateTime(DateTime.Today) };
+    }
+
+    private static bool IsEditable(FijiTaxFiling filing) =>
+        filing.Status is FijiTaxFilingStatus.Draft or FijiTaxFilingStatus.ChangesRequested;
+
+    private static string TaxTypeText(FijiTaxType type) => type switch
+    {
+        FijiTaxType.CorporateIncomeTax => "Corporate income tax (CIT)",
+        FijiTaxType.FringeBenefitsTax => "Fringe benefits tax (FBT)",
+        FijiTaxType.ProvisionalTax => "Provisional tax",
+        FijiTaxType.VatForm5InputSchedule => "VAT Form 5 input schedule",
+        FijiTaxType.PayeFnpfFnuHandover => "PAYE / FNPF / FNU handover",
+        FijiTaxType.WithholdingTax => "Withholding tax",
+        FijiTaxType.ResidentInterestWithholdingTax => "Resident interest withholding tax (RIWT)",
+        FijiTaxType.CapitalGainsTax => "Capital gains tax (CGT)",
+        FijiTaxType.ConditionalLevy => "Conditional levies",
+        _ => type.ToString()
+    };
+
+    private static string LineKindText(FijiTaxScheduleLineKind kind) => kind switch
+    {
+        FijiTaxScheduleLineKind.TaxAdjustment => "Tax adjustment / credit",
+        FijiTaxScheduleLineKind.FringeBenefit => "Fringe benefit",
+        FijiTaxScheduleLineKind.ContractServicePayment => "Contract service payment",
+        FijiTaxScheduleLineKind.VatInputInvoice => "VAT input invoice",
+        FijiTaxScheduleLineKind.VatInputCredit => "VAT input credit / reversal",
+        FijiTaxScheduleLineKind.PayrollPayRun => "Posted payroll pay run",
+        FijiTaxScheduleLineKind.FnuLevy => "FNU levy",
+        FijiTaxScheduleLineKind.WithholdingPayment => "Withholding payment",
+        FijiTaxScheduleLineKind.InterestPayment => "Resident interest payment",
+        FijiTaxScheduleLineKind.CapitalDisposal => "Capital disposal",
+        FijiTaxScheduleLineKind.ConditionalLevyBase => "Conditional levy base",
+        _ => kind.ToString()
+    };
+
+    private static string StatusText(FijiTaxFilingStatus status) => status switch
+    {
+        FijiTaxFilingStatus.AwaitingPractitionerReview => "Awaiting practitioner",
+        FijiTaxFilingStatus.PractitionerApproved => "Practitioner approved",
+        FijiTaxFilingStatus.ReadyForExternalFiling => "Ready for handover",
+        FijiTaxFilingStatus.FiledExternally => "Filed externally",
+        FijiTaxFilingStatus.PaidExternally => "Paid externally",
+        _ => status.ToString()
+    };
+
+    private static string StatusClass(FijiTaxFilingStatus status) => status switch
+    {
+        FijiTaxFilingStatus.PractitionerApproved or FijiTaxFilingStatus.ReadyForExternalFiling => "text-bg-success",
+        FijiTaxFilingStatus.FiledExternally or FijiTaxFilingStatus.PaidExternally => "text-bg-primary",
+        FijiTaxFilingStatus.ChangesRequested => "text-bg-danger",
+        FijiTaxFilingStatus.AwaitingPractitionerReview => "text-bg-warning",
+        _ => "text-bg-secondary"
+    };
+
+    private sealed class RuleApprovalModel
+    {
+        public FijiTaxType TaxType { get; set; }
+        [Required, StringLength(120)] public string Reference { get; set; } = "";
+    }
+
+    private sealed class FilingModel
+    {
+        public FijiTaxType TaxType { get; set; }
+        public DateOnly PeriodStart { get; set; }
+        public DateOnly PeriodEnd { get; set; }
+        public DateOnly? DueDate { get; set; }
+        public static FilingModel Default()
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            return new() { PeriodStart = new DateOnly(today.Year, 1, 1), PeriodEnd = new DateOnly(today.Year, 12, 31) };
+        }
+    }
+
+    private sealed class LineModel
+    {
+        public FijiTaxScheduleLineKind Kind { get; set; }
+        public DateOnly TransactionDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        [Required, StringLength(500)] public string Description { get; set; } = "";
+        public decimal GrossAmount { get; set; }
+        public decimal TaxableAmount { get; set; }
+        [Range(typeof(decimal), "0", "1")] public decimal Rate { get; set; }
+        public bool IsExempt { get; set; }
+        public string? CounterpartyName { get; set; }
+        public string? CounterpartyTin { get; set; }
+        public string? Reference { get; set; }
+        public decimal CostBase { get; set; }
+        public decimal DisposalCosts { get; set; }
+        public decimal TaxAmount { get; set; }
+    }
+
+    private sealed class TextModel
+    {
+        [Required, StringLength(1000)] public string Text { get; set; } = "";
+        [Required, StringLength(160)] public string Reference { get => Text; set => Text = value; }
+    }
+}
