@@ -24,7 +24,7 @@ public sealed class FiscalisationConfigurationServiceTests
                     test.Organisation.Id,
                     true,
                     FiscalPaymentType.Card,
-                    "STANDARD",
+                    "G",
                     null,
                     null,
                     null)));
@@ -43,7 +43,7 @@ public sealed class FiscalisationConfigurationServiceTests
             test.Organisation.Id,
             true,
             FiscalPaymentType.MobileMoney,
-            " STANDARD ",
+            " G ",
             "ZERO",
             "EXEMPT",
             "OUT");
@@ -53,7 +53,7 @@ public sealed class FiscalisationConfigurationServiceTests
         var labels = FiscalisationConfigurationService.TaxLabels(saved);
 
         Assert.True(saved.IsEnabled);
-        Assert.Equal("STANDARD", loaded!.StandardTaxLabel);
+        Assert.Equal("G", loaded!.StandardTaxLabel);
         Assert.Equal(FiscalPaymentType.MobileMoney, loaded.DefaultPaymentType);
         Assert.Equal("ZERO", Assert.Single(labels[VatTreatment.ZeroRated]));
         Assert.True(await test.Db.AuditEvents.AnyAsync(
@@ -74,7 +74,7 @@ public sealed class FiscalisationConfigurationServiceTests
                     test.Organisation.Id,
                     true,
                     FiscalPaymentType.Other,
-                    "STANDARD",
+                    "G",
                     "ZERO",
                     "EXEMPT",
                     "OUT")));

@@ -713,16 +713,21 @@ public DbSet<RecurringSupplierBillGeneration> RecurringSupplierBillGenerations =
         builder.Entity<SalesInvoice>().Property(x => x.ExchangeRateToBase).HasPrecision(18, 8);
         builder.Entity<SalesInvoice>().Property(x => x.TransactionSubtotal).HasPrecision(18, 2);
         builder.Entity<SalesInvoice>().Property(x => x.TransactionVatTotal).HasPrecision(18, 2);
+        builder.Entity<SalesInvoice>().Property(x => x.TransactionTourismServiceTaxTotal).HasPrecision(18, 2);
+        builder.Entity<SalesInvoice>().Property(x => x.TourismServiceTaxTotal).HasPrecision(18, 2);
         builder.Entity<SalesInvoice>().Property(x => x.TransactionTotal).HasPrecision(18, 2);
         builder.Entity<SalesInvoiceLine>().Property(x => x.Quantity).HasPrecision(18, 4);
         builder.Entity<SalesInvoiceLine>().Property(x => x.UnitPrice).HasPrecision(18, 4);
         builder.Entity<SalesInvoiceLine>().Property(x => x.TransactionUnitPrice).HasPrecision(18, 4);
         builder.Entity<SalesInvoiceLine>().Property(x => x.VatRate).HasPrecision(8, 6);
+        builder.Entity<SalesInvoiceLine>().Property(x => x.TourismServiceTaxRate).HasPrecision(8, 6);
         builder.Entity<SalesInvoiceLine>().Property(x => x.NetAmount).HasPrecision(18, 2);
         builder.Entity<SalesInvoiceLine>().Property(x => x.VatAmount).HasPrecision(18, 2);
+        builder.Entity<SalesInvoiceLine>().Property(x => x.TourismServiceTaxAmount).HasPrecision(18, 2);
         builder.Entity<SalesInvoiceLine>().Property(x => x.GrossAmount).HasPrecision(18, 2);
         builder.Entity<SalesInvoiceLine>().Property(x => x.TransactionNetAmount).HasPrecision(18, 2);
         builder.Entity<SalesInvoiceLine>().Property(x => x.TransactionVatAmount).HasPrecision(18, 2);
+        builder.Entity<SalesInvoiceLine>().Property(x => x.TransactionTourismServiceTaxAmount).HasPrecision(18, 2);
         builder.Entity<SalesInvoiceLine>().Property(x => x.TransactionGrossAmount).HasPrecision(18, 2);
         builder.Entity<SalesInvoiceLine>().HasOne(x => x.RevenueAccount).WithMany().HasForeignKey(x => x.RevenueAccountId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<SalesInvoiceLine>().HasOne(x => x.ProductItem).WithMany().HasForeignKey(x => x.ProductItemId).OnDelete(DeleteBehavior.Restrict);
@@ -732,11 +737,11 @@ public DbSet<RecurringSupplierBillGeneration> RecurringSupplierBillGenerations =
         builder.Entity<SalesCreditNote>().HasIndex(x => new { x.OrganisationId, x.CreditNoteNumber }).IsUnique();
         builder.Entity<SalesCreditNote>().HasOne(x => x.Organisation).WithMany().HasForeignKey(x => x.OrganisationId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<SalesCreditNote>().HasOne(x => x.SalesInvoice).WithMany().HasForeignKey(x => x.SalesInvoiceId).OnDelete(DeleteBehavior.Restrict);
-        foreach (var property in new[] { nameof(SalesCreditNote.Subtotal), nameof(SalesCreditNote.VatTotal), nameof(SalesCreditNote.Total), nameof(SalesCreditNote.OriginalInvoiceVatAmount), nameof(SalesCreditNote.AdjustedInvoiceVatAmount) }) builder.Entity<SalesCreditNote>().Property(property).HasPrecision(18, 2);
+        foreach (var property in new[] { nameof(SalesCreditNote.Subtotal), nameof(SalesCreditNote.VatTotal), nameof(SalesCreditNote.TourismServiceTaxTotal), nameof(SalesCreditNote.Total), nameof(SalesCreditNote.OriginalInvoiceVatAmount), nameof(SalesCreditNote.AdjustedInvoiceVatAmount) }) builder.Entity<SalesCreditNote>().Property(property).HasPrecision(18, 2);
         builder.Entity<SalesCreditNoteLine>().HasIndex(x => new { x.SalesCreditNoteId, x.SalesInvoiceLineId }).IsUnique();
         builder.Entity<SalesCreditNoteLine>().HasOne(x => x.SalesCreditNote).WithMany(x => x.Lines).HasForeignKey(x => x.SalesCreditNoteId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<SalesCreditNoteLine>().HasOne(x => x.SalesInvoiceLine).WithMany().HasForeignKey(x => x.SalesInvoiceLineId).OnDelete(DeleteBehavior.Restrict);
-        foreach (var property in new[] { nameof(SalesCreditNoteLine.VatRate), nameof(SalesCreditNoteLine.NetAmount), nameof(SalesCreditNoteLine.VatAmount), nameof(SalesCreditNoteLine.GrossAmount) }) builder.Entity<SalesCreditNoteLine>().Property(property).HasPrecision(18, 4);
+        foreach (var property in new[] { nameof(SalesCreditNoteLine.VatRate), nameof(SalesCreditNoteLine.TourismServiceTaxRate), nameof(SalesCreditNoteLine.NetAmount), nameof(SalesCreditNoteLine.VatAmount), nameof(SalesCreditNoteLine.TourismServiceTaxAmount), nameof(SalesCreditNoteLine.GrossAmount) }) builder.Entity<SalesCreditNoteLine>().Property(property).HasPrecision(18, 4);
         builder.Entity<SalesInvoiceVoid>()
     .HasIndex(x => x.SalesInvoiceId)
     .IsUnique();

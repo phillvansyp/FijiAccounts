@@ -56,7 +56,8 @@ public sealed class FiscalisedSalesInvoicePostingService(
                 FiscalisationConfigurationService.TaxLabels(configuration),
                 [new FiscalPayment(invoice.TransactionTotal, configuration.DefaultPaymentType)],
                 DateTimeOffset.UtcNow,
-                userId);
+                userId,
+                configuration.TourismServiceTaxRegistered ? configuration.TourismServiceTaxLabel : null);
             record = await workflow.PrepareAsync(
                 userId, organisationId, invoiceId, submission, cancellationToken);
         }

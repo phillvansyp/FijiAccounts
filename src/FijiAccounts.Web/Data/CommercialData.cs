@@ -278,10 +278,12 @@ public sealed class SalesInvoice
     public decimal ExchangeRateToBase { get; set; } = 1m;
     public decimal TransactionSubtotal { get; set; }
     public decimal TransactionVatTotal { get; set; }
+    public decimal TransactionTourismServiceTaxTotal { get; set; }
     public decimal TransactionTotal { get; set; }
     public InvoiceStatus Status { get; set; }
     public decimal Subtotal { get; set; }
     public decimal VatTotal { get; set; }
+    public decimal TourismServiceTaxTotal { get; set; }
     public decimal Total { get; set; }
     public decimal TransactionAmountPaid { get; set; }
     public decimal AmountPaid { get; set; }
@@ -361,6 +363,7 @@ public sealed class SalesCreditNote
     [MaxLength(3)] public string Currency { get; set; } = "FJD";
     public decimal Subtotal { get; set; }
     public decimal VatTotal { get; set; }
+    public decimal TourismServiceTaxTotal { get; set; }
     public decimal Total { get; set; }
     public decimal OriginalInvoiceVatAmount { get; set; }
     public decimal AdjustedInvoiceVatAmount { get; set; }
@@ -382,8 +385,11 @@ public sealed class SalesCreditNoteLine
     [MaxLength(300)] public required string Description { get; set; }
     public VatTreatment VatTreatment { get; set; }
     public decimal VatRate { get; set; }
+    public bool TourismServiceTaxApplies { get; set; }
+    public decimal TourismServiceTaxRate { get; set; }
     public decimal NetAmount { get; set; }
     public decimal VatAmount { get; set; }
+    public decimal TourismServiceTaxAmount { get; set; }
     public decimal GrossAmount { get; set; }
     public Guid RevenueAccountId { get; set; }
     public Guid? ProductItemId { get; set; }
@@ -431,11 +437,16 @@ public sealed class SalesInvoiceLine
     public decimal TransactionUnitPrice { get; set; }
     public VatTreatment VatTreatment { get; set; }
     public decimal VatRate { get; set; }
+    public bool TourismServiceTaxApplies { get; set; }
+    public DateOnly? TourismBookingDate { get; set; }
+    public decimal TourismServiceTaxRate { get; set; }
     public decimal NetAmount { get; set; }
     public decimal VatAmount { get; set; }
+    public decimal TourismServiceTaxAmount { get; set; }
     public decimal GrossAmount { get; set; }
     public decimal TransactionNetAmount { get; set; }
     public decimal TransactionVatAmount { get; set; }
+    public decimal TransactionTourismServiceTaxAmount { get; set; }
     public decimal TransactionGrossAmount { get; set; }
     public Guid RevenueAccountId { get; set; }
     public LedgerAccount RevenueAccount { get; set; } = null!;

@@ -81,14 +81,15 @@ else
         </div>
         <div class="card-body">
             <p>
-                Enter labels and identifiers copied from the accredited SDC and FRCS onboarding pack. Account Island does not supply or guess these values.
+                Standard VAT label G and Tourism Service Tax label H are locked to the published FRCS treatment. Enter the remaining labels and identifiers from the accredited SDC and FRCS onboarding pack.
                 Saving configuration records readiness only; it does not connect to FRCS or submit invoices.
             </p>
             <EditForm Model="configurationModel" OnValidSubmit="SaveConfiguration" FormName="fiscalisation-configuration">
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label class="form-label">Standard-rated SDC label</label>
-                        <input class="form-control" @bind="configurationModel.StandardTaxLabel" @bind:event="oninput" disabled="@(!canManage)" />
+                        <input class="form-control" value="G" disabled />
+                        <div class="form-text">FRCS label G — 12.5% VAT.</div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label">Zero-rated SDC label</label>
@@ -101,6 +102,23 @@ else
                     <div class="col-md-6">
                         <label class="form-label">Out-of-scope SDC label</label>
                         <input class="form-control" @bind="configurationModel.OutOfScopeTaxLabel" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-12"><hr /><h2 class="h5">Tourism Service Tax</h2></div>
+                    <div class="col-md-6">
+                        <label class="form-label">TST label and rate</label>
+                        <input class="form-control" value="H — 5%" disabled />
+                        <div class="form-text">For qualifying tourism bookings from 1 September 2026 through 31 August 2027.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">TST registration reference (optional)</label>
+                        <input class="form-control" @bind="configurationModel.TourismServiceTaxRegistrationNumber" @bind:event="oninput" disabled="@(!canManage)" />
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <InputCheckbox class="form-check-input" @bind-Value="configurationModel.TourismServiceTaxRegistered" disabled="@(!canManage)" />
+                            <label class="form-check-label">Confirm this organisation is registered by FRCS for Tourism Service Tax</label>
+                        </div>
+                        <div class="form-text">Do not select this merely because turnover exceeds FJD 2 million. Use it only after FRCS registration for prescribed tourism services is confirmed.</div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label">Accredited SDC provider</label>
@@ -241,10 +259,12 @@ else
         var configuration = await ConfigurationService.GetAsync(userId, OrganisationId);
         configurationModel.IsEnabled = configuration?.IsEnabled ?? false;
         configurationModel.DefaultPaymentType = configuration?.DefaultPaymentType ?? FiscalPaymentType.Other;
-        configurationModel.StandardTaxLabel = configuration?.StandardTaxLabel;
+        configurationModel.StandardTaxLabel = configuration?.StandardTaxLabel ?? "G";
         configurationModel.ZeroRatedTaxLabel = configuration?.ZeroRatedTaxLabel;
         configurationModel.ExemptTaxLabel = configuration?.ExemptTaxLabel;
         configurationModel.OutOfScopeTaxLabel = configuration?.OutOfScopeTaxLabel;
+        configurationModel.TourismServiceTaxRegistered = configuration?.TourismServiceTaxRegistered ?? false;
+        configurationModel.TourismServiceTaxRegistrationNumber = configuration?.TourismServiceTaxRegistrationNumber;
         configurationModel.AccreditedProviderName = configuration?.AccreditedProviderName;
         configurationModel.SubmissionEndpoint = configuration?.SubmissionEndpoint;
         configurationModel.Environment = configuration?.Environment ?? FiscalisationEnvironment.Sandbox;
@@ -295,7 +315,9 @@ else
                     configurationModel.CredentialReference,
                     configurationModel.CertificateThumbprint,
                     configurationModel.EffectiveFrom,
-                    configurationModel.LiveSubmissionEnabled));
+                    configurationModel.LiveSubmissionEnabled,
+                    configurationModel.TourismServiceTaxRegistered,
+                    configurationModel.TourismServiceTaxRegistrationNumber));
             configurationModel.IsEnabled = saved.IsEnabled;
             statusMessage = saved.IsEnabled
                 ? "Development simulator gate enabled. No FRCS connection was made."
@@ -367,6 +389,8 @@ else
         public string? ZeroRatedTaxLabel { get; set; }
         public string? ExemptTaxLabel { get; set; }
         public string? OutOfScopeTaxLabel { get; set; }
+        public bool TourismServiceTaxRegistered { get; set; }
+        public string? TourismServiceTaxRegistrationNumber { get; set; }
         public string? AccreditedProviderName { get; set; }
         public string? SubmissionEndpoint { get; set; }
         public FiscalisationEnvironment Environment { get; set; } = FiscalisationEnvironment.Sandbox;

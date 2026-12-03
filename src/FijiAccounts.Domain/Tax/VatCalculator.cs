@@ -102,3 +102,48 @@ public static class IndirectTaxSchedules
 }
 
 public sealed record VatResult(Money Exclusive, Money Vat, Money Inclusive, decimal Rate, VatTreatment Treatment);
+
+public sealed record FijiTourismServiceTaxResult(
+    Money Charge,
+    Money Vat,
+    Money TourismServiceTax,
+    Money Total,
+    decimal VatRate,
+    decimal TourismServiceTaxRate);
+
+/// <summary>
+/// Fiji Tourism Service Tax rules for the temporary 2026/27 measure.
+/// TST and VAT are both calculated separately from the underlying service charge.
+/// </summary>
+public static class FijiTourismServiceTax
+{
+    public const decimal Rate = 0.05m;
+    public const decimal RegistrationThreshold = 2_000_000m;
+    public static readonly DateOnly EffectiveFrom = new(2026, 9, 1);
+    public static readonly DateOnly EffectiveTo = new(2027, 8, 31);
+
+    public static bool IsBookingDateInScope(DateOnly bookingDate) =>
+        bookingDate >= EffectiveFrom && bookingDate <= EffectiveTo;
+
+    public static bool IsAboveRegistrationThreshold(decimal annualPrescribedTourismServicesTurnover) =>
+        annualPrescribedTourismServicesTurnover > RegistrationThreshold;
+
+    public static FijiTourismServiceTaxResult Calculate(
+        Money serviceCharge,
+        DateOnly bookingDate,
+        DateOnly invoiceDate,
+        VatTreatment vatTreatment = VatTreatment.Standard)
+    {
+        if (!IsBookingDateInScope(bookingDate))
+        {
+            throw new DomainException(
+                $"Tourism Service Tax applies only to qualifying bookings from {EffectiveFrom:yyyy-MM-dd} through {EffectiveTo:yyyy-MM-dd}.");
+        }
+
+        var charge = serviceCharge.Round();
+        var vat = new FijiVatSchedule().CalculateFromExclusive(charge, invoiceDate, vatTreatment);
+        var tst = new Money(charge.Amount * Rate, charge.Currency).Round();
+        var total = new Money(charge.Amount + vat.Vat.Amount + tst.Amount, charge.Currency).Round();
+        return new(charge, vat.Vat, tst, total, vat.Rate, Rate);
+    }
+}

@@ -50,6 +50,7 @@ public static class FijiStarterChart
             New("1000", "Bank", AccountType.Asset), New("1100", "Accounts Receivable", AccountType.Asset),
             New("1150", "VAT Receivable", AccountType.Asset), New("1200", "Inventory", AccountType.Asset), New("1500", "Property, Plant and Equipment", AccountType.Asset),
             New("2000", "Accounts Payable", AccountType.Liability), New("2100", "VAT Payable", AccountType.Liability),
+            New("2110", "Tourism Service Tax Payable", AccountType.Liability),
             New("2200", "PAYE and Other Payroll Liabilities", AccountType.Liability), New("2500", "Loans", AccountType.Liability),
            New("3000", "Owner's Equity", AccountType.Equity),
 New("3100", "Retained Earnings", AccountType.Equity),

@@ -79,20 +79,24 @@ public sealed class FiscalisedSalesCreditNotePostingService(
 
             decimal net;
             decimal vat;
+            decimal tst;
             if (gross == source.TransactionGrossAmount)
             {
                 net = source.TransactionNetAmount;
                 vat = source.TransactionVatAmount;
+                tst = source.TransactionTourismServiceTaxAmount;
             }
             else if (source.TransactionGrossAmount > 0m)
             {
                 net = decimal.Round(gross * source.TransactionNetAmount / source.TransactionGrossAmount, 2, MidpointRounding.AwayFromZero);
-                vat = gross - net;
+                tst = decimal.Round(gross * source.TransactionTourismServiceTaxAmount / source.TransactionGrossAmount, 2, MidpointRounding.AwayFromZero);
+                vat = gross - net - tst;
             }
             else
             {
                 net = gross;
                 vat = 0m;
+                tst = 0m;
             }
 
             lines.Add(new SalesCreditNoteLine
@@ -101,8 +105,11 @@ public sealed class FiscalisedSalesCreditNotePostingService(
                 Description = source.Description,
                 VatTreatment = source.VatTreatment,
                 VatRate = source.VatRate,
+                TourismServiceTaxApplies = source.TourismServiceTaxApplies,
+                TourismServiceTaxRate = source.TourismServiceTaxRate,
                 NetAmount = net,
                 VatAmount = vat,
+                TourismServiceTaxAmount = tst,
                 GrossAmount = gross,
                 RevenueAccountId = source.RevenueAccountId,
                 ProductItemId = source.ProductItemId,
@@ -143,6 +150,7 @@ public sealed class FiscalisedSalesCreditNotePostingService(
             Currency = invoice.Currency,
             Subtotal = lines.Sum(x => x.NetAmount),
             VatTotal = lines.Sum(x => x.VatAmount),
+            TourismServiceTaxTotal = lines.Sum(x => x.TourismServiceTaxAmount),
             Total = total,
             OriginalInvoiceVatAmount = invoice.VatTotal,
             AdjustedInvoiceVatAmount = Math.Max(0m, invoice.VatTotal - previouslyCreditedVat - lines.Sum(x => x.VatAmount)),
@@ -201,7 +209,8 @@ public sealed class FiscalisedSalesCreditNotePostingService(
                     FiscalisationConfigurationService.TaxLabels(configuration),
                     [new FiscalPayment(credit.Total, configuration.DefaultPaymentType)],
                     DateTimeOffset.UtcNow,
-                    userId);
+                    userId,
+                    configuration.TourismServiceTaxRegistered ? configuration.TourismServiceTaxLabel : null);
                 record = await workflow.PrepareCreditNoteAsync(userId, organisationId, credit.Id, submission, cancellationToken);
             }
 
@@ -232,12 +241,16 @@ public sealed class FiscalisedSalesCreditNotePostingService(
             return credit;
 
         var controls = await db.LedgerAccounts.Where(x =>
-                x.OrganisationId == credit.OrganisationId && x.IsActive && (x.Code == "1100" || x.Code == "2100"))
+                x.OrganisationId == credit.OrganisationId && x.IsActive && (x.Code == "1100" || x.Code == "2100" || x.Code == "2110"))
             .ToDictionaryAsync(x => x.Code, cancellationToken);
         if (!controls.TryGetValue("1100", out var receivables) || receivables.Type != AccountType.Asset)
             throw new InvalidOperationException("Accounts Receivable (1100) must be an active Asset account.");
         if (!controls.TryGetValue("2100", out var vatPayable) || vatPayable.Type != AccountType.Liability)
             throw new InvalidOperationException("VAT Payable (2100) must be an active Liability account.");
+        controls.TryGetValue("2110", out var tourismServiceTaxPayable);
+        if (credit.TourismServiceTaxTotal > 0m &&
+            (tourismServiceTaxPayable is null || tourismServiceTaxPayable.Type != AccountType.Liability))
+            throw new InvalidOperationException("Tourism Service Tax Payable (2110) must be an active Liability account.");
 
         var journalLines = credit.Lines
             .GroupBy(x => new { x.RevenueAccountId, x.ProjectId, x.ProjectCostCodeId })
@@ -245,6 +258,8 @@ public sealed class FiscalisedSalesCreditNotePostingService(
             .ToList();
         if (credit.VatTotal > 0m)
             journalLines.Add(new(vatPayable.Id, credit.CreditNoteNumber, credit.VatTotal, 0m));
+        if (credit.TourismServiceTaxTotal > 0m)
+            journalLines.Add(new(tourismServiceTaxPayable!.Id, credit.CreditNoteNumber, credit.TourismServiceTaxTotal, 0m));
         journalLines.Add(new(receivables.Id, credit.CreditNoteNumber, 0m, credit.Total));
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);

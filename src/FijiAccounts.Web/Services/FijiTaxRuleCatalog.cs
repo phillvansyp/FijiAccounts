@@ -94,7 +94,24 @@ public static class FijiTaxRuleCatalog
                 null,
                 null,
                 [FrcsRates],
-                new { RatesMustBeEnteredPerLine = true, ApplicabilityMustBeConfirmedByPractitioner = true, Examples = new[] { "Telecommunications levy", "Gambling turnover tax", "sector-specific levy" } })
+                new { RatesMustBeEnteredPerLine = true, ApplicabilityMustBeConfirmedByPractitioner = true, Examples = new[] { "Telecommunications levy", "Gambling turnover tax", "sector-specific levy" } }),
+            [FijiTaxType.TourismServiceTax] = new(
+                FijiTaxType.TourismServiceTax,
+                "FJ-TST-2026-5.0",
+                new DateOnly(2026, 9, 1),
+                new DateOnly(2027, 8, 31),
+                0.05m,
+                ["https://frcs.org.fj/files/2026/08/SIG-on-Tourism-ServiceS-Tax-version-2-final-27Aug2026.pdf"],
+                new
+                {
+                    Rate = 0.05m,
+                    RegistrationThreshold = 2_000_000m,
+                    Basis = "Amounts collected for prescribed tourism services",
+                    Frequency = "Monthly",
+                    NilReturnRequired = true,
+                    Due = "Last day of following month",
+                    RetentionYears = 7
+                })
         };
 
     public static FijiTaxRuleDescriptor Get(FijiTaxType type, DateOnly onDate)

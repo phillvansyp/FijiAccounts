@@ -13,7 +13,8 @@ public sealed class FiscalCreditNoteSubmissionFactory
         IReadOnlyDictionary<VatTreatment, IReadOnlyCollection<string>> taxLabels,
         IReadOnlyCollection<FiscalPayment> payments,
         DateTimeOffset issuedAt,
-        string? cashierId = null)
+        string? cashierId = null,
+        string? tourismServiceTaxLabel = null)
     {
         ArgumentNullException.ThrowIfNull(creditNote);
         ArgumentNullException.ThrowIfNull(originalInvoice);
@@ -48,7 +49,15 @@ public sealed class FiscalCreditNoteSubmissionFactory
                 if (!taxLabels.TryGetValue(line.VatTreatment, out var lineLabels) ||
                     lineLabels.Count == 0 || lineLabels.Any(string.IsNullOrWhiteSpace))
                     throw new InvalidOperationException($"No verified SDC tax label is configured for {line.VatTreatment} refunds.");
-                items.Add(new FiscalInvoiceItem(line.Description, 1m, line.GrossAmount, line.GrossAmount, lineLabels));
+                var labelsForLine = lineLabels.ToList();
+                if (line.TourismServiceTaxApplies)
+                {
+                    if (string.IsNullOrWhiteSpace(tourismServiceTaxLabel))
+                        throw new InvalidOperationException("FRCS tax label H must be configured for Tourism Service Tax refunds.");
+                    labelsForLine.Add(tourismServiceTaxLabel);
+                }
+                items.Add(new FiscalInvoiceItem(line.Description, 1m, line.GrossAmount, line.GrossAmount,
+                    labelsForLine.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()));
             }
         }
         else

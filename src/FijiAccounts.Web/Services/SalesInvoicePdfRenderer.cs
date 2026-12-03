@@ -227,9 +227,14 @@ public sealed class SalesInvoicePdfRenderer
         }
 
         DrawTotal(gfx, invoice.Organisation.TaxLabel, $"{invoice.Currency} {invoice.TransactionVatTotal:N2}", x, y, regular, bold);
+        if (invoice.TransactionTourismServiceTaxTotal > 0m)
+        {
+            y += 23;
+            DrawTotal(gfx, "Tourism Service Tax (H - 5%)", $"{invoice.Currency} {invoice.TransactionTourismServiceTaxTotal:N2}", x, y, regular, bold);
+        }
         y += 26;
         gfx.DrawLine(new XPen(XColor.FromArgb(23, 50, 77), 1.4), x, y - 17, PageWidth - Margin, y - 17);
-        DrawTotal(gfx, "VAT inclusive", $"{invoice.Currency} {invoice.TransactionTotal:N2}", x, y, bold, bold, navy);
+        DrawTotal(gfx, "Total including taxes", $"{invoice.Currency} {invoice.TransactionTotal:N2}", x, y, bold, bold, navy);
         y += 27;
         gfx.DrawLine(new XPen(XColor.FromArgb(23, 50, 77), 1.4), x, y - 17, PageWidth - Margin, y - 17);
 

@@ -1591,6 +1591,21 @@ namespace FijiAccounts.Web.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("TourismServiceTaxConfirmedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TourismServiceTaxLabel")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TourismServiceTaxRegistered")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TourismServiceTaxRegistrationNumber")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -5197,6 +5212,10 @@ namespace FijiAccounts.Web.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal>("TourismServiceTaxTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
                     b.Property<decimal>("VatTotal")
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
@@ -5249,6 +5268,17 @@ namespace FijiAccounts.Web.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("SalesInvoiceLineId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("TourismServiceTaxAmount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TourismServiceTaxApplies")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("TourismServiceTaxRate")
+                        .HasPrecision(18, 4)
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("VatAmount")
@@ -5420,6 +5450,10 @@ namespace FijiAccounts.Web.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal>("TourismServiceTaxTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
                     b.Property<decimal>("TransactionAmountPaid")
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
@@ -5429,6 +5463,10 @@ namespace FijiAccounts.Web.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("TransactionTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("TransactionTourismServiceTaxTotal")
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
 
@@ -5550,11 +5588,29 @@ namespace FijiAccounts.Web.Migrations
                     b.Property<Guid>("SalesInvoiceId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("TourismBookingDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("TourismServiceTaxAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("TourismServiceTaxApplies")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("TourismServiceTaxRate")
+                        .HasPrecision(8, 6)
+                        .HasColumnType("TEXT");
+
                     b.Property<decimal>("TransactionGrossAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("TransactionNetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("TransactionTourismServiceTaxAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
 

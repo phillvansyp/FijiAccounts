@@ -12,7 +12,8 @@ public enum FijiTaxType
     WithholdingTax,
     ResidentInterestWithholdingTax,
     CapitalGainsTax,
-    ConditionalLevy
+    ConditionalLevy,
+    TourismServiceTax
 }
 
 public enum FijiTaxFilingStatus
@@ -39,7 +40,8 @@ public enum FijiTaxScheduleLineKind
     WithholdingPayment,
     InterestPayment,
     CapitalDisposal,
-    ConditionalLevyBase
+    ConditionalLevyBase,
+    TourismServiceTaxCollected
 }
 
 /// <summary>

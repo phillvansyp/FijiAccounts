@@ -11,7 +11,8 @@ public sealed class FiscalisationSubmissionFactory
         IReadOnlyDictionary<VatTreatment, IReadOnlyCollection<string>> taxLabels,
         IReadOnlyCollection<FiscalPayment> payments,
         DateTimeOffset issuedAt,
-        string? cashierId = null)
+        string? cashierId = null,
+        string? tourismServiceTaxLabel = null)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentNullException.ThrowIfNull(taxLabels);
@@ -45,12 +46,21 @@ public sealed class FiscalisationSubmissionFactory
                     "Fiscal invoice lines require a positive quantity and non-negative transaction total.");
             }
 
+            var itemLabels = labels.ToList();
+            if (line.TourismServiceTaxApplies)
+            {
+                if (string.IsNullOrWhiteSpace(tourismServiceTaxLabel))
+                    throw new InvalidOperationException(
+                        "FRCS tax label H must be configured for Tourism Service Tax sales.");
+                itemLabels.Add(tourismServiceTaxLabel);
+            }
+
             return new FiscalInvoiceItem(
                 line.Description,
                 line.Quantity,
                 line.TransactionGrossAmount / line.Quantity,
                 line.TransactionGrossAmount,
-                labels);
+                itemLabels.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
         }).ToList();
 
         var submission = new FiscalInvoiceSubmission(

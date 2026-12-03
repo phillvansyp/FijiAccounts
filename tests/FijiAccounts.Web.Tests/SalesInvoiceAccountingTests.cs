@@ -77,6 +77,45 @@ public sealed class SalesInvoiceAccountingTests
     }
 
     [Fact]
+    public async Task PostTourismInvoice_PostsVatAndTstAsSeparateLiabilities()
+    {
+        await using var test = await AccountingTestDatabase.CreateAsync();
+        test.Db.FiscalisationConfigurations.Add(new FiscalisationConfiguration
+        {
+            OrganisationId = test.Organisation.Id,
+            TourismServiceTaxRegistered = true,
+            TourismServiceTaxLabel = "H"
+        });
+        await test.Db.SaveChangesAsync();
+
+        var result = await test.SalesInvoices.CreateAndPostAsync(
+            test.UserId,
+            new SalesInvoiceRequest(
+                test.Organisation.Id,
+                test.Customer.Id,
+                new DateOnly(2026, 9, 1),
+                new DateOnly(2026, 9, 30),
+                [new SalesInvoiceLineRequest(
+                    "Qualifying accommodation",
+                    1m,
+                    100m,
+                    VatTreatment.Standard,
+                    test.Account("4000").Id,
+                    TourismServiceTaxApplies: true,
+                    TourismBookingDate: new DateOnly(2026, 9, 1))]));
+
+        Assert.Equal(100m, result.Subtotal);
+        Assert.Equal(12.50m, result.VatTotal);
+        Assert.Equal(5m, result.TourismServiceTaxTotal);
+        Assert.Equal(117.50m, result.Total);
+
+        var journal = await test.LoadJournalAsync(result.PostedJournalId!.Value);
+        Assert.Equal(12.50m, journal.Lines.Single(x => x.LedgerAccount.Code == "2100").Credit);
+        Assert.Equal(5m, journal.Lines.Single(x => x.LedgerAccount.Code == "2110").Credit);
+        Assert.Equal(117.50m, journal.Lines.Single(x => x.LedgerAccount.Code == "1100").Debit);
+    }
+
+    [Fact]
     public async Task PostUsdInvoice_PreservesUsdAndPostsConvertedFjdJournal()
     {
         await using var test = await AccountingTestDatabase.CreateAsync();

@@ -43,6 +43,15 @@ public sealed class SalesCreditNoteService(ApplicationDbContext db, TenantAccess
                     r.Status == SalesCreditNoteReversalStatus.Posted))
             .SumAsync(x => (decimal?)x.VatTotal, ct) ?? 0m;
         var remainingVat = Math.Max(0m, invoice.VatTotal - previouslyCreditedVat);
+        var previouslyCreditedTst = await db.SalesCreditNotes
+            .Where(x =>
+                x.SalesInvoiceId == invoice.Id &&
+                x.Status == SalesCreditNoteStatus.Posted &&
+                !db.SalesCreditNoteReversals.Any(r =>
+                    r.SalesCreditNoteId == x.Id &&
+                    r.Status == SalesCreditNoteReversalStatus.Posted))
+            .SumAsync(x => (decimal?)x.TourismServiceTaxTotal, ct) ?? 0m;
+        var remainingTst = Math.Max(0m, invoice.TourismServiceTaxTotal - previouslyCreditedTst);
         var hasMixedVatRates = invoice.Lines
             .Where(x => x.GrossAmount > 0m)
             .Select(x => x.VatRate)
@@ -57,26 +66,29 @@ public sealed class SalesCreditNoteService(ApplicationDbContext db, TenantAccess
         }
 
         var ratio = request.Amount / invoice.Total;
+        var tst = isFullRemainingCredit
+            ? remainingTst
+            : decimal.Round(invoice.TourismServiceTaxTotal * ratio, 2, MidpointRounding.AwayFromZero);
         var vat = request.VatAmount is decimal requestedVat
             ? decimal.Round(requestedVat, 2, MidpointRounding.AwayFromZero)
             : isFullRemainingCredit
                 ? remainingVat
-                : request.Amount - decimal.Round(
+                : request.Amount - tst - decimal.Round(
                     invoice.Subtotal * ratio,
                     2,
                     MidpointRounding.AwayFromZero);
-        if (vat < 0m || vat > request.Amount || vat > remainingVat)
+        if (vat < 0m || vat + tst > request.Amount || vat > remainingVat || tst > remainingTst)
         {
             throw new InvalidOperationException(
                 $"The VAT adjustment must be between $0.00 and ${Math.Min(request.Amount, remainingVat):N2}.");
         }
 
-        var net = request.Amount - vat;
+        var net = request.Amount - vat - tst;
         var controls = await db.LedgerAccounts
     .Where(x =>
         x.OrganisationId == request.OrganisationId &&
         x.IsActive &&
-        (x.Code == "1100" || x.Code == "2100"))
+        (x.Code == "1100" || x.Code == "2100" || x.Code == "2110"))
     .ToDictionaryAsync(
         x => x.Code,
         ct);
@@ -89,6 +101,10 @@ if (!controls.TryGetValue(
     throw new InvalidOperationException(
         "Accounts Receivable (1100) must be an active Asset account.");
 }
+        controls.TryGetValue("2110", out var tourismServiceTaxPayable);
+        if (tst > 0m &&
+            (tourismServiceTaxPayable is null || tourismServiceTaxPayable.Type != AccountType.Liability))
+            throw new InvalidOperationException("Tourism Service Tax Payable (2110) must be an active Liability account.");
 
 if (!controls.TryGetValue(
         "2100",
@@ -106,6 +122,10 @@ if (!controls.TryGetValue(
 {
     journalLines.Add(
         new(vatPayable.Id, number, vat, 0));
+}
+if (tst > 0)
+{
+    journalLines.Add(new(tourismServiceTaxPayable!.Id, number, tst, 0));
 }
 
 journalLines.Add(
@@ -184,7 +204,7 @@ journalLines.Add(
     }
 }
         var journal = await posting.PostAsync(userId, new(request.OrganisationId, request.Date, number, $"Credit note for {invoice.InvoiceNumber}: {request.Reason.Trim()}", journalLines, invoice.BranchId, invoice.DivisionId), ct);
-        var credit = new SalesCreditNote { OrganisationId = request.OrganisationId, SalesInvoiceId = invoice.Id, SequenceNumber = sequence, CreditNoteNumber = number, CreditDate = request.Date, Reason = request.Reason.Trim(), Currency = invoice.Currency, Subtotal = net, VatTotal = vat, Total = request.Amount, OriginalInvoiceVatAmount = invoice.VatTotal, AdjustedInvoiceVatAmount = Math.Max(0m, invoice.VatTotal - previouslyCreditedVat - vat), PostedJournalId = journal.Id, CreatedByUserId = userId };
+        var credit = new SalesCreditNote { OrganisationId = request.OrganisationId, SalesInvoiceId = invoice.Id, SequenceNumber = sequence, CreditNoteNumber = number, CreditDate = request.Date, Reason = request.Reason.Trim(), Currency = invoice.Currency, Subtotal = net, VatTotal = vat, TourismServiceTaxTotal = tst, Total = request.Amount, OriginalInvoiceVatAmount = invoice.VatTotal, AdjustedInvoiceVatAmount = Math.Max(0m, invoice.VatTotal - previouslyCreditedVat - vat), PostedJournalId = journal.Id, CreatedByUserId = userId };
         foreach (var issue in issues) { var item = invoice.Lines.Select(x => x.ProductItem).First(x => x?.Id == issue.ProductItemId)!; var quantity = decimal.Round(-issue.QuantityChange * ratio, 4, MidpointRounding.AwayFromZero); var value = decimal.Round(-issue.ValueChange * ratio, 2, MidpointRounding.AwayFromZero); item.QuantityOnHand += quantity; db.InventoryMovements.Add(new InventoryMovement { OrganisationId = request.OrganisationId, BranchId = invoice.BranchId!.Value, DivisionId = invoice.DivisionId!.Value, ProductItemId = item.Id, MovementDate = request.Date, Type = InventoryMovementType.SalesReturn, QuantityChange = quantity, UnitCost = issue.UnitCost, ValueChange = value, Reference = number, Note = $"Stock returned by credit of {invoice.InvoiceNumber}", PostedJournalId = journal.Id, PostedByUserId = userId }); }
         invoice.AmountCredited += request.Amount;
 

@@ -409,6 +409,8 @@ public sealed class FijiTaxWorkflowService(
             FijiTaxType.WithholdingTax => VariableRate(filing),
             FijiTaxType.CapitalGainsTax => Cgt(filing, rule.Rate!.Value),
             FijiTaxType.ConditionalLevy => VariableRate(filing),
+            FijiTaxType.TourismServiceTax =>
+                await TourismServiceTaxAsync(filing, rule.Rate!.Value, cancellationToken),
             _ => throw new ArgumentOutOfRangeException()
         };
     }
@@ -476,6 +478,70 @@ public sealed class FijiTaxWorkflowService(
             line.TaxAmount = line.IsExempt ? 0m : Round(line.TaxableAmount * rate);
         }
         return FijiTaxCalculations.WithholdingTax(taxable, rate);
+    }
+
+    private async Task<FijiTaxCalculation> TourismServiceTaxAsync(
+        FijiTaxFiling filing,
+        decimal rate,
+        CancellationToken cancellationToken)
+    {
+        var allocations = await db.CustomerReceiptAllocations.AsNoTracking()
+            .Where(x =>
+                x.CustomerReceipt.OrganisationId == filing.OrganisationId &&
+                x.CustomerReceipt.ReceiptDate >= filing.PeriodStart &&
+                x.CustomerReceipt.ReceiptDate <= filing.PeriodEnd &&
+                x.SalesInvoice.TransactionTourismServiceTaxTotal > 0m &&
+                x.SalesInvoice.TransactionTotal > 0m &&
+                !db.CustomerReceiptReversals.Any(r =>
+                    r.CustomerReceiptId == x.CustomerReceiptId))
+            .Select(x => new
+            {
+                x.Id,
+                x.CustomerReceipt.ReceiptDate,
+                x.CustomerReceipt.Reference,
+                x.TransactionAmount,
+                x.SalesInvoice.InvoiceNumber,
+                x.SalesInvoice.TransactionTourismServiceTaxTotal,
+                x.SalesInvoice.TransactionTotal
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var allocation in allocations)
+        {
+            var taxCollected = Round(
+                allocation.TransactionAmount *
+                allocation.TransactionTourismServiceTaxTotal /
+                allocation.TransactionTotal);
+            var qualifyingChargeCollected = rate == 0m ? 0m : Round(taxCollected / rate);
+            filing.ScheduleLines.Add(new FijiTaxScheduleLine
+            {
+                Kind = FijiTaxScheduleLineKind.TourismServiceTaxCollected,
+                TransactionDate = allocation.ReceiptDate,
+                Reference = allocation.Reference,
+                Description = $"TST collected — {allocation.InvoiceNumber}",
+                GrossAmount = Round(allocation.TransactionAmount),
+                TaxableAmount = qualifyingChargeCollected,
+                Rate = rate,
+                TaxAmount = taxCollected,
+                IsManual = false,
+                SourceType = nameof(CustomerReceiptAllocation),
+                SourceId = allocation.Id.ToString(),
+                MetadataJson = JsonSerializer.Serialize(new
+                {
+                    allocation.InvoiceNumber,
+                    Basis = "Proportional TST component of receipt allocation"
+                })
+            });
+        }
+
+        return new FijiTaxCalculation(
+            Round(allocations.Sum(x => x.TransactionAmount)),
+            Round(filing.ScheduleLines
+                .Where(x => x.Kind == FijiTaxScheduleLineKind.TourismServiceTaxCollected)
+                .Sum(x => x.TaxableAmount)),
+            Round(filing.ScheduleLines
+                .Where(x => x.Kind == FijiTaxScheduleLineKind.TourismServiceTaxCollected)
+                .Sum(x => x.TaxAmount)));
     }
 
     private static FijiTaxCalculation VariableRate(FijiTaxFiling filing)
@@ -699,6 +765,7 @@ public sealed class FijiTaxWorkflowService(
             FijiTaxType.ResidentInterestWithholdingTax => [FijiTaxScheduleLineKind.InterestPayment],
             FijiTaxType.CapitalGainsTax => [FijiTaxScheduleLineKind.CapitalDisposal],
             FijiTaxType.ConditionalLevy => [FijiTaxScheduleLineKind.ConditionalLevyBase],
+            FijiTaxType.TourismServiceTax => [],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 

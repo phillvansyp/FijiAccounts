@@ -68,6 +68,30 @@ public sealed class FiscalisationSubmissionFactoryTests
         Assert.Contains("final document number", draftNumber.Message);
     }
 
+    [Fact]
+    public void CreateAddsLabelHToTourismServiceTaxLine()
+    {
+        var invoice = Invoice();
+        var line = Line("Qualifying accommodation", 1m, 117.50m, VatTreatment.Standard);
+        line.TourismServiceTaxApplies = true;
+        line.TransactionTourismServiceTaxAmount = 5m;
+        invoice.Lines = [line];
+        invoice.TransactionTotal = 117.50m;
+
+        var result = new FiscalisationSubmissionFactory().Create(
+            invoice,
+            new Dictionary<VatTreatment, IReadOnlyCollection<string>>
+            {
+                [VatTreatment.Standard] = ["G"]
+            },
+            [new FiscalPayment(117.50m, FiscalPaymentType.Card)],
+            DateTimeOffset.UtcNow,
+            tourismServiceTaxLabel: "H");
+
+        Assert.Equal(["G", "H"], Assert.Single(result.Items).TaxLabels);
+        Assert.Equal(117.50m, Assert.Single(result.Items).TotalAmount);
+    }
+
     private static SalesInvoice Invoice() => new()
     {
         OrganisationId = Guid.NewGuid(),

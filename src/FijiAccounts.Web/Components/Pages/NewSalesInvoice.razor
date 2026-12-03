@@ -40,6 +40,19 @@ else
         <div class="mb-4"><label class="form-label">Branch and division</label><InputSelect class="form-select" @bind-Value="model.DivisionId" @bind-Value:after="DimensionChanged">@foreach (var branch in branches) { <optgroup label="@($"{branch.Code} — {branch.Name}")">@foreach (var division in branch.Divisions.Where(x => x.IsActive)) { <option value="@division.Id">@branch.Code — @branch.Name / @division.Code — @division.Name</option> }</optgroup> }</InputSelect></div>
         <section class="line-editor"><div class="line-header"><span>Description</span><span>Customer PO</span><span>Quantity</span><span>Unit price</span><span>Tax</span><span>Account</span><span></span></div>
             @for (var index = 0; index < model.Lines.Count; index++) { var line = model.Lines[index]; var captured = index; <div class="invoice-line"><input class="form-control" @bind="line.Description" @bind:event="oninput" /><input class="form-control" @bind="line.CustomerPurchaseOrderNumber" @bind:event="oninput" placeholder="PO number" /><input type="number" step="0.0001" class="form-control" @bind="line.Quantity" @bind:event="oninput" /><input type="number" step="0.01" class="form-control" @bind="line.UnitPrice" @bind:event="oninput" /><InputSelect class="form-select" @bind-Value="line.VatTreatment">@foreach (var treatment in Enum.GetValues<VatTreatment>()) { <option value="@treatment">@treatment</option> }</InputSelect><InputSelect class="form-select" @bind-Value="line.RevenueAccountId">@foreach (var account in revenueAccounts) { <option value="@account.Id">@account.Code — @account.Name</option> }</InputSelect><button type="button" class="remove-line" title="Remove line" @onclick="() => RemoveLine(captured)">×</button></div><div class="project-coding-row"><div><label class="form-label">Project</label><InputSelect class="form-select" @bind-Value="line.ProjectId" @bind-Value:after="() => ProjectChanged(line)"><option value="">No project</option>@foreach (var project in EligibleProjects) { <option value="@project.Id">@project.ProjectNumber &mdash; @project.Name</option> }</InputSelect></div><div><label class="form-label">Cost code</label><InputSelect class="form-select" @bind-Value="line.ProjectCostCodeId" disabled="@(line.ProjectId is null)"><option value="">No cost code</option>@foreach (var costCode in CostCodes(line.ProjectId)) { <option value="@costCode.Id">@costCode.Code &mdash; @costCode.Name</option> }</InputSelect></div></div> }
+            @foreach (var line in model.Lines)
+            {
+                <div class="project-coding-row">
+                    <div>
+                        <label class="form-label">Tourism Service Tax — @line.Description</label>
+                        <label class="form-check"><InputCheckbox class="form-check-input" @bind-Value="line.TourismServiceTaxApplies" /><span class="form-check-label">Apply TST 5% (FRCS label H)</span></label>
+                    </div>
+                    <div>
+                        <label class="form-label">Tourism booking date</label>
+                        <InputDate class="form-control" @bind-Value="line.TourismBookingDate" disabled="@(!line.TourismServiceTaxApplies)" />
+                    </div>
+                </div>
+            }
             <button type="button" class="add-line" @onclick="AddLine">+ Add another line</button>
         </section>
         @if (InvoiceId is null)
@@ -318,7 +331,9 @@ else
                                     ProductItemId =
                                         x.ProductItemId,
                                     ProjectId = x.ProjectId,
-                                    ProjectCostCodeId = x.ProjectCostCodeId
+                                    ProjectCostCodeId = x.ProjectCostCodeId,
+                                    TourismServiceTaxApplies = x.TourismServiceTaxApplies,
+                                    TourismBookingDate = x.TourismBookingDate
                                 })
                             .ToList()
                 };
@@ -336,7 +351,7 @@ else
         }
     }
     private void AddLine() => model.Lines.Add(new InvoiceLineModel { RevenueAccountId = revenueAccounts.FirstOrDefault()?.Id ?? Guid.Empty }); private void AddProductLine(ProductItem item) { var line = model.Lines.Count == 1 && string.IsNullOrWhiteSpace(model.Lines[0].Description) ? model.Lines[0] : new InvoiceLineModel(); line.Description = string.IsNullOrWhiteSpace(item.Description) ? item.Name : item.Description; line.Quantity = 1; line.UnitPrice = item.SalePrice; line.VatTreatment = item.SaleTaxTreatment; line.RevenueAccountId = item.RevenueAccountId ?? revenueAccounts.FirstOrDefault()?.Id ?? Guid.Empty; line.ProductItemId = item.Id; if (!model.Lines.Contains(line)) model.Lines.Add(line); } private void RemoveLine(int index) { if (model.Lines.Count > 1) model.Lines.RemoveAt(index); }
-    private SalesInvoiceRequest Request() => new(OrganisationId, model.CustomerId, model.IssueDate, model.DueDate, model.Lines.Select(x => new SalesInvoiceLineRequest(x.Description, x.Quantity, x.UnitPrice, x.VatTreatment, x.RevenueAccountId, x.ProductItemId, x.CustomerPurchaseOrderNumber, x.ProjectId, x.ProjectCostCodeId)).ToList(), DivisionId: model.DivisionId, Currency: model.Currency, ExchangeRateToBase: model.ExchangeRateToBase);
+    private SalesInvoiceRequest Request() => new(OrganisationId, model.CustomerId, model.IssueDate, model.DueDate, model.Lines.Select(x => new SalesInvoiceLineRequest(x.Description, x.Quantity, x.UnitPrice, x.VatTreatment, x.RevenueAccountId, x.ProductItemId, x.CustomerPurchaseOrderNumber, x.ProjectId, x.ProjectCostCodeId, x.TourismServiceTaxApplies, x.TourismBookingDate)).ToList(), DivisionId: model.DivisionId, Currency: model.Currency, ExchangeRateToBase: model.ExchangeRateToBase);
     private async Task CreateRecurringInvoice()
     {
         try
@@ -565,6 +580,6 @@ else
     private IEnumerable<ProjectCostCode> CostCodes(Guid? projectId) => projects.SingleOrDefault(x => x.Id == projectId)?.CostCodes.Where(x => x.IsActive) ?? [];
     private Task ProjectChanged(InvoiceLineModel line) { line.ProjectCostCodeId = null; return Task.CompletedTask; }
     private Task DimensionChanged() { foreach (var line in model.Lines) { line.ProjectId = null; line.ProjectCostCodeId = null; } return Task.CompletedTask; }
-    private sealed class InvoiceLineModel { [Required, StringLength(300)] public string Description { get; set; } = ""; [StringLength(80)] public string? CustomerPurchaseOrderNumber { get; set; } [Range(.0001, 999999999)] public decimal Quantity { get; set; } = 1; [Range(0, 999999999)] public decimal UnitPrice { get; set; } public VatTreatment VatTreatment { get; set; } = VatTreatment.Standard; public Guid RevenueAccountId { get; set; } public Guid? ProductItemId { get; set; } public Guid? ProjectId { get; set; } public Guid? ProjectCostCodeId { get; set; } }
+    private sealed class InvoiceLineModel { [Required, StringLength(300)] public string Description { get; set; } = ""; [StringLength(80)] public string? CustomerPurchaseOrderNumber { get; set; } [Range(.0001, 999999999)] public decimal Quantity { get; set; } = 1; [Range(0, 999999999)] public decimal UnitPrice { get; set; } public VatTreatment VatTreatment { get; set; } = VatTreatment.Standard; public Guid RevenueAccountId { get; set; } public Guid? ProductItemId { get; set; } public Guid? ProjectId { get; set; } public Guid? ProjectCostCodeId { get; set; } public bool TourismServiceTaxApplies { get; set; } public DateOnly? TourismBookingDate { get; set; } }
     private sealed record SalesInvoiceCodingSuggestion(Guid? RevenueAccountId, VatTreatment? VatTreatment, string Source);
 }

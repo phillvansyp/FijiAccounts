@@ -15,7 +15,7 @@
     <div>
         <p class="eyebrow">Fiji compliance workpapers</p>
         <h1>Tax filing workflows</h1>
-        <p class="page-intro">Prepare CIT, FBT, provisional tax, VAT, PAYE/FNPF/FNU, withholding, RIWT, CGT and levy workpapers for practitioner review.</p>
+            <p class="page-intro">Prepare CIT, FBT, provisional tax, VAT, PAYE/FNPF/FNU, withholding, RIWT, CGT, TST and levy workpapers for practitioner review.</p>
     </div>
     <a class="btn btn-outline-secondary" href="@($"/o/{OrganisationId}/tax")">Back to tax centre</a>
 </div>
@@ -442,6 +442,7 @@
         FijiTaxType.ResidentInterestWithholdingTax => "Resident interest withholding tax (RIWT)",
         FijiTaxType.CapitalGainsTax => "Capital gains tax (CGT)",
         FijiTaxType.ConditionalLevy => "Conditional levies",
+        FijiTaxType.TourismServiceTax => "Tourism Service Tax (TST)",
         _ => type.ToString()
     };
 
@@ -458,6 +459,7 @@
         FijiTaxScheduleLineKind.InterestPayment => "Resident interest payment",
         FijiTaxScheduleLineKind.CapitalDisposal => "Capital disposal",
         FijiTaxScheduleLineKind.ConditionalLevyBase => "Conditional levy base",
+        FijiTaxScheduleLineKind.TourismServiceTaxCollected => "Qualifying tourism service amount collected",
         _ => kind.ToString()
     };
 

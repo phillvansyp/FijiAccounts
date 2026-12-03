@@ -20,6 +20,7 @@ public sealed class OperationalReadinessTests
         var migrations = test.Db.GetService<IMigrationsAssembly>().Migrations;
 
         Assert.Contains("20261202060000_AddAccreditedSdcConfiguration", migrations.Keys);
+        Assert.Contains("20261203170307_AddFijiTourismServiceTax", migrations.Keys);
     }
 
     [Fact]

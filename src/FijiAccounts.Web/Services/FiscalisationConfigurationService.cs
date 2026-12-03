@@ -25,7 +25,9 @@ public sealed record UpdateFiscalisationConfigurationRequest(
     string? CredentialReference = null,
     string? CertificateThumbprint = null,
     DateOnly? EffectiveFrom = null,
-    bool LiveSubmissionEnabled = false);
+    bool LiveSubmissionEnabled = false,
+    bool TourismServiceTaxRegistered = false,
+    string? TourismServiceTaxRegistrationNumber = null);
 
 public sealed class FiscalisationConfigurationService(
     ApplicationDbContext db,
@@ -86,6 +88,7 @@ public sealed class FiscalisationConfigurationService(
         var accreditation = Optional(request.AccreditationReference, 160, "accreditation reference");
         var credential = Optional(request.CredentialReference, 200, "credential reference");
         var thumbprint = Optional(request.CertificateThumbprint, 160, "certificate thumbprint");
+        var tstRegistration = Optional(request.TourismServiceTaxRegistrationNumber, 80, "TST registration number");
         if (request.LiveSubmissionEnabled)
         {
             if (request.Environment != FiscalisationEnvironment.Production)
@@ -98,11 +101,16 @@ public sealed class FiscalisationConfigurationService(
 
         var labels = new
         {
-            Standard = Label(request.StandardTaxLabel),
+            Standard = Label(request.StandardTaxLabel) ?? "G",
             ZeroRated = Label(request.ZeroRatedTaxLabel),
             Exempt = Label(request.ExemptTaxLabel),
             OutOfScope = Label(request.OutOfScopeTaxLabel)
         };
+        if (!string.Equals(labels.Standard, "G", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Fiji standard-rated VAT must use FRCS tax label G (12.5%).");
+        }
         if (request.IsEnabled && !environment.IsDevelopment())
         {
             throw new InvalidOperationException(
@@ -128,6 +136,10 @@ public sealed class FiscalisationConfigurationService(
             configuration.ZeroRatedTaxLabel,
             configuration.ExemptTaxLabel,
             configuration.OutOfScopeTaxLabel
+            ,
+            configuration.TourismServiceTaxRegistered,
+            configuration.TourismServiceTaxLabel,
+            configuration.TourismServiceTaxRegistrationNumber
         };
         configuration ??= new FiscalisationConfiguration
         {
@@ -144,6 +156,12 @@ public sealed class FiscalisationConfigurationService(
         configuration.ZeroRatedTaxLabel = labels.ZeroRated;
         configuration.ExemptTaxLabel = labels.Exempt;
         configuration.OutOfScopeTaxLabel = labels.OutOfScope;
+        configuration.TourismServiceTaxRegistered = request.TourismServiceTaxRegistered;
+        configuration.TourismServiceTaxLabel = "H";
+        configuration.TourismServiceTaxRegistrationNumber = tstRegistration;
+        configuration.TourismServiceTaxConfirmedAt = request.TourismServiceTaxRegistered
+            ? configuration.TourismServiceTaxConfirmedAt ?? DateTimeOffset.UtcNow
+            : null;
         configuration.AccreditedProviderName = providerName;
         configuration.SubmissionEndpoint = endpoint;
         configuration.Environment = request.Environment;
@@ -177,10 +195,28 @@ public sealed class FiscalisationConfigurationService(
                     configuration.ZeroRatedTaxLabel,
                     configuration.ExemptTaxLabel,
                     configuration.OutOfScopeTaxLabel,
+                    configuration.TourismServiceTaxRegistered,
+                    configuration.TourismServiceTaxLabel,
+                    configuration.TourismServiceTaxRegistrationNumber,
                     Simulator = environment.IsDevelopment()
                 }
             })
         });
+        if (configuration.TourismServiceTaxRegistered &&
+            !await db.LedgerAccounts.AnyAsync(
+                x => x.OrganisationId == request.OrganisationId && x.Code == "2110",
+                cancellationToken))
+        {
+            db.LedgerAccounts.Add(new LedgerAccount
+            {
+                OrganisationId = request.OrganisationId,
+                Code = "2110",
+                Name = "Tourism Service Tax Payable",
+                Type = FijiAccounts.Domain.Accounting.AccountType.Liability,
+                IsSystemAccount = true,
+                IsActive = true
+            });
+        }
         await db.SaveChangesAsync(cancellationToken);
         return configuration;
     }

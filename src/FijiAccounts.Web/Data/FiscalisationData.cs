@@ -63,10 +63,14 @@ public sealed class FiscalisationConfiguration
     public Organisation Organisation { get; set; } = null!;
     public bool IsEnabled { get; set; }
     public FiscalPaymentType DefaultPaymentType { get; set; } = FiscalPaymentType.Other;
-    [MaxLength(80)] public string? StandardTaxLabel { get; set; }
+    [MaxLength(80)] public string? StandardTaxLabel { get; set; } = "G";
     [MaxLength(80)] public string? ZeroRatedTaxLabel { get; set; }
     [MaxLength(80)] public string? ExemptTaxLabel { get; set; }
     [MaxLength(80)] public string? OutOfScopeTaxLabel { get; set; }
+    public bool TourismServiceTaxRegistered { get; set; }
+    [MaxLength(80)] public string TourismServiceTaxLabel { get; set; } = "H";
+    [MaxLength(80)] public string? TourismServiceTaxRegistrationNumber { get; set; }
+    public DateTimeOffset? TourismServiceTaxConfirmedAt { get; set; }
     [MaxLength(160)] public string? AccreditedProviderName { get; set; }
     [MaxLength(500)] public string? SubmissionEndpoint { get; set; }
     public FiscalisationEnvironment Environment { get; set; } = FiscalisationEnvironment.Sandbox;

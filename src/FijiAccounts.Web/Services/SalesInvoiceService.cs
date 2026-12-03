@@ -7,7 +7,18 @@ using FijiAccounts.Web.Data;
 
 namespace FijiAccounts.Web.Services;
 
-public sealed record SalesInvoiceLineRequest(string Description, decimal Quantity, decimal UnitPrice, VatTreatment VatTreatment, Guid RevenueAccountId, Guid? ProductItemId = null, string? CustomerPurchaseOrderNumber = null, Guid? ProjectId = null, Guid? ProjectCostCodeId = null);
+public sealed record SalesInvoiceLineRequest(
+    string Description,
+    decimal Quantity,
+    decimal UnitPrice,
+    VatTreatment VatTreatment,
+    Guid RevenueAccountId,
+    Guid? ProductItemId = null,
+    string? CustomerPurchaseOrderNumber = null,
+    Guid? ProjectId = null,
+    Guid? ProjectCostCodeId = null,
+    bool TourismServiceTaxApplies = false,
+    DateOnly? TourismBookingDate = null);
 public sealed record SalesInvoiceRequest(Guid OrganisationId, Guid CustomerId, DateOnly IssueDate, DateOnly DueDate, IReadOnlyList<SalesInvoiceLineRequest> Lines, Guid? BranchId = null, Guid? DivisionId = null, string? Currency = null, decimal? ExchangeRateToBase = null);
 
 public sealed class SalesInvoiceService(ApplicationDbContext db, TenantAccessService access, JournalPostingService posting, EnterpriseStructureService structures, TransactionCurrencyService currencies)
@@ -33,7 +44,7 @@ public sealed class SalesInvoiceService(ApplicationDbContext db, TenantAccessSer
             dimension.DivisionId, request.Lines.Select(x => new ProjectCoding(x.ProjectId, x.ProjectCostCodeId)),
             cancellationToken: cancellationToken);
         var sequence = (await db.SalesInvoices.Where(x => x.OrganisationId == request.OrganisationId).MaxAsync(x => (long?)x.SequenceNumber, cancellationToken) ?? 0) + 1;
-        var invoice = new SalesInvoice { OrganisationId = request.OrganisationId, BranchId = dimension.BranchId, DivisionId = dimension.DivisionId, CustomerId = request.CustomerId, SequenceNumber = sequence, InvoiceNumber = $"DRAFT-{sequence:D6}", IssueDate = request.IssueDate, DueDate = request.DueDate, Currency = currency, ExchangeRateToBase = exchangeRateToBase, TransactionSubtotal = lines.Sum(x => x.TransactionNetAmount), TransactionVatTotal = lines.Sum(x => x.TransactionVatAmount), TransactionTotal = lines.Sum(x => x.TransactionGrossAmount), Status = InvoiceStatus.Draft, Subtotal = lines.Sum(x => x.NetAmount), VatTotal = lines.Sum(x => x.VatAmount), Total = lines.Sum(x => x.GrossAmount), CreatedByUserId = userId, Lines = lines };
+        var invoice = new SalesInvoice { OrganisationId = request.OrganisationId, BranchId = dimension.BranchId, DivisionId = dimension.DivisionId, CustomerId = request.CustomerId, SequenceNumber = sequence, InvoiceNumber = $"DRAFT-{sequence:D6}", IssueDate = request.IssueDate, DueDate = request.DueDate, Currency = currency, ExchangeRateToBase = exchangeRateToBase, TransactionSubtotal = lines.Sum(x => x.TransactionNetAmount), TransactionVatTotal = lines.Sum(x => x.TransactionVatAmount), TransactionTourismServiceTaxTotal = lines.Sum(x => x.TransactionTourismServiceTaxAmount), TransactionTotal = lines.Sum(x => x.TransactionGrossAmount), Status = InvoiceStatus.Draft, Subtotal = lines.Sum(x => x.NetAmount), VatTotal = lines.Sum(x => x.VatAmount), TourismServiceTaxTotal = lines.Sum(x => x.TourismServiceTaxAmount), Total = lines.Sum(x => x.GrossAmount), CreatedByUserId = userId, Lines = lines };
         db.SalesInvoices.Add(invoice); db.AuditEvents.Add(new AuditEvent { OrganisationId = request.OrganisationId, EventType = "SalesInvoiceDraftCreated", EntityType = nameof(SalesInvoice), EntityId = invoice.Id.ToString(), UserId = userId, JsonData = JsonSerializer.Serialize(new { invoice.InvoiceNumber, invoice.Total, Lines = lines.Count }) }); await db.SaveChangesAsync(cancellationToken); return invoice;
     }
 
@@ -150,7 +161,7 @@ public sealed class SalesInvoiceService(ApplicationDbContext db, TenantAccessSer
     .Where(x =>
         x.OrganisationId == organisationId &&
         x.IsActive &&
-        (x.Code == "1100" || x.Code == "2100"))
+        (x.Code == "1100" || x.Code == "2100" || x.Code == "2110"))
     .ToDictionaryAsync(
         x => x.Code,
         cancellationToken);
@@ -168,6 +179,13 @@ if (!controls.TryGetValue("2100", out var vatPayable) ||
     throw new InvalidOperationException(
         "VAT Payable (2100) must be an active Liability account.");
 }
+        controls.TryGetValue("2110", out var tourismServiceTaxPayable);
+        if (invoice.TourismServiceTaxTotal > 0 &&
+            (tourismServiceTaxPayable is null || tourismServiceTaxPayable.Type != AccountType.Liability))
+        {
+            throw new InvalidOperationException(
+                "Tourism Service Tax Payable (2110) must be an active Liability account.");
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
 
         var organisation =
@@ -187,6 +205,7 @@ if (!controls.TryGetValue("2100", out var vatPayable) ||
         var journalLines = new List<JournalLineInput> { new(receivables.Id, invoice.InvoiceNumber, invoice.Total, 0) };
         journalLines.AddRange(invoice.Lines.GroupBy(x => new { x.RevenueAccountId, x.ProjectId, x.ProjectCostCodeId }).Select(x => new JournalLineInput(x.Key.RevenueAccountId, invoice.InvoiceNumber, 0, x.Sum(y => y.NetAmount), ProjectId: x.Key.ProjectId, ProjectCostCodeId: x.Key.ProjectCostCodeId)));
         if (invoice.VatTotal > 0) journalLines.Add(new(vatPayable.Id, invoice.InvoiceNumber, 0, invoice.VatTotal));
+        if (invoice.TourismServiceTaxTotal > 0) journalLines.Add(new(tourismServiceTaxPayable!.Id, invoice.InvoiceNumber, 0, invoice.TourismServiceTaxTotal));
         await AddInventorySaleLinesAsync(
     organisationId,
     invoice.Lines,
@@ -236,9 +255,11 @@ invoice.Currency = currency;
 invoice.ExchangeRateToBase = exchangeRateToBase;
 invoice.TransactionSubtotal = lines.Sum(x => x.TransactionNetAmount);
 invoice.TransactionVatTotal = lines.Sum(x => x.TransactionVatAmount);
+invoice.TransactionTourismServiceTaxTotal = lines.Sum(x => x.TransactionTourismServiceTaxAmount);
 invoice.TransactionTotal = lines.Sum(x => x.TransactionGrossAmount);
 invoice.Subtotal = lines.Sum(x => x.NetAmount);
 invoice.VatTotal = lines.Sum(x => x.VatAmount);
+invoice.TourismServiceTaxTotal = lines.Sum(x => x.TourismServiceTaxAmount);
 invoice.Total = lines.Sum(x => x.GrossAmount);
         db.AuditEvents.Add(new AuditEvent { OrganisationId = request.OrganisationId, EventType = "SalesInvoiceDraftUpdated", EntityType = nameof(SalesInvoice), EntityId = invoice.Id.ToString(), UserId = userId, JsonData = JsonSerializer.Serialize(new { invoice.InvoiceNumber, invoice.Total, Lines = lines.Count }) }); await db.SaveChangesAsync(cancellationToken); return invoice;
     }
@@ -390,7 +411,8 @@ invoice.Total = lines.Sum(x => x.GrossAmount);
         if (request.DueDate < request.IssueDate || request.Lines.Count == 0) throw new InvalidOperationException("Enter valid invoice dates and at least one line.");
         if (!await db.BusinessParties.AnyAsync(x => x.Id == request.CustomerId && x.OrganisationId == request.OrganisationId && x.IsActive && x.TradingStatus == PartyTradingStatus.Active && (x.Type & PartyType.Customer) != 0, cancellationToken)) throw new InvalidOperationException("Select an active customer who is not suspended or blacklisted.");
         var accountIds = request.Lines.Select(x => x.RevenueAccountId).Distinct().ToArray(); if (await db.LedgerAccounts.CountAsync(x => x.OrganisationId == request.OrganisationId && x.IsActive && accountIds.Contains(x.Id) && x.Type == AccountType.Revenue, cancellationToken) != accountIds.Length) throw new InvalidOperationException("Every line must use an active revenue account.");
-        var schedule = IndirectTaxSchedules.For(organisation.CountryCode); return request.Lines.Select(x => { if (string.IsNullOrWhiteSpace(x.Description) || x.Quantity <= 0 || x.UnitPrice < 0) throw new InvalidOperationException("Each invoice line needs a description, positive quantity and non-negative price."); var tax = schedule.CalculateFromExclusive(new Money(x.Quantity * x.UnitPrice, currency).Round(), request.IssueDate, x.VatTreatment); return CreateLine(x, tax, exchangeRateToBase); }).ToList();
+        var tstRegistered = await IsTourismServiceTaxRegisteredAsync(request.OrganisationId, cancellationToken);
+        var schedule = IndirectTaxSchedules.For(organisation.CountryCode); return request.Lines.Select(x => { if (string.IsNullOrWhiteSpace(x.Description) || x.Quantity <= 0 || x.UnitPrice < 0) throw new InvalidOperationException("Each invoice line needs a description, positive quantity and non-negative price."); var tax = schedule.CalculateFromExclusive(new Money(x.Quantity * x.UnitPrice, currency).Round(), request.IssueDate, x.VatTreatment); return CreateLine(x, tax, exchangeRateToBase, organisation.CountryCode, tstRegistered, request.IssueDate); }).ToList();
     }
 
     internal Task<SalesInvoice> CreateAndPostAutomaticallyAsync(
@@ -452,7 +474,7 @@ invoice.Total = lines.Sum(x => x.GrossAmount);
     .Where(x =>
         x.OrganisationId == request.OrganisationId &&
         x.IsActive &&
-        (x.Code == "1100" || x.Code == "2100"))
+        (x.Code == "1100" || x.Code == "2100" || x.Code == "2110"))
     .ToDictionaryAsync(
         x => x.Code,
         cancellationToken);
@@ -475,6 +497,7 @@ if (!controlAccounts.TryGetValue(
         "VAT Payable (2100) must be an active Liability account.");
 }
 
+        var tstRegistered = await IsTourismServiceTaxRegisteredAsync(request.OrganisationId, cancellationToken);
         var vatSchedule = IndirectTaxSchedules.For(organisation.CountryCode);
         var lines = request.Lines.Select(line =>
         {
@@ -484,8 +507,15 @@ if (!controlAccounts.TryGetValue(
             }
             if (line.Quantity <= 0 || line.UnitPrice < 0) throw new InvalidOperationException("Invoice quantities must be positive and prices cannot be negative.");
             var net = new Money(line.Quantity * line.UnitPrice, currency).Round(); var tax = vatSchedule.CalculateFromExclusive(net, request.IssueDate, line.VatTreatment);
-            return CreateLine(line, tax, exchangeRateToBase);
+            return CreateLine(line, tax, exchangeRateToBase, organisation.CountryCode, tstRegistered, request.IssueDate);
         }).ToList();
+        controlAccounts.TryGetValue("2110", out var tourismServiceTaxPayable);
+        if (lines.Any(x => x.TourismServiceTaxAmount > 0) &&
+            (tourismServiceTaxPayable is null || tourismServiceTaxPayable.Type != AccountType.Liability))
+        {
+            throw new InvalidOperationException(
+                "Tourism Service Tax Payable (2110) must be an active Liability account.");
+        }
         if (lines.Sum(x => x.TransactionGrossAmount) <= 0)
         {
             throw new InvalidOperationException("The invoice total must be greater than zero before posting.");
@@ -510,7 +540,7 @@ if (!controlAccounts.TryGetValue(
         var invoiceNumber =
             existingInvoice?.InvoiceNumber ?? AllocateSalesInvoiceNumber(organisation);
 
-        var invoice = new SalesInvoice { OrganisationId = request.OrganisationId, BranchId = dimension.BranchId, DivisionId = dimension.DivisionId, CustomerId = request.CustomerId, SequenceNumber = sequence, InvoiceNumber = invoiceNumber, IssueDate = request.IssueDate, DueDate = request.DueDate, Currency = currency, ExchangeRateToBase = exchangeRateToBase, TransactionSubtotal = lines.Sum(x => x.TransactionNetAmount), TransactionVatTotal = lines.Sum(x => x.TransactionVatAmount), TransactionTotal = lines.Sum(x => x.TransactionGrossAmount), Status = InvoiceStatus.Posted, Subtotal = lines.Sum(x => x.NetAmount), VatTotal = lines.Sum(x => x.VatAmount), Total = lines.Sum(x => x.GrossAmount), CreatedByUserId = userId, Lines = lines };
+        var invoice = new SalesInvoice { OrganisationId = request.OrganisationId, BranchId = dimension.BranchId, DivisionId = dimension.DivisionId, CustomerId = request.CustomerId, SequenceNumber = sequence, InvoiceNumber = invoiceNumber, IssueDate = request.IssueDate, DueDate = request.DueDate, Currency = currency, ExchangeRateToBase = exchangeRateToBase, TransactionSubtotal = lines.Sum(x => x.TransactionNetAmount), TransactionVatTotal = lines.Sum(x => x.TransactionVatAmount), TransactionTourismServiceTaxTotal = lines.Sum(x => x.TransactionTourismServiceTaxAmount), TransactionTotal = lines.Sum(x => x.TransactionGrossAmount), Status = InvoiceStatus.Posted, Subtotal = lines.Sum(x => x.NetAmount), VatTotal = lines.Sum(x => x.VatAmount), TourismServiceTaxTotal = lines.Sum(x => x.TourismServiceTaxAmount), Total = lines.Sum(x => x.GrossAmount), CreatedByUserId = userId, Lines = lines };
         var customer = await db.BusinessParties.AsNoTracking().SingleAsync(
             x => x.Id == request.CustomerId && x.OrganisationId == request.OrganisationId,
             cancellationToken);
@@ -537,6 +567,7 @@ if (!controlAccounts.TryGetValue(
         var journalLines = new List<JournalLineInput> { new(receivables.Id, invoice.InvoiceNumber, invoice.Total, 0) };
         journalLines.AddRange(lines.GroupBy(x => new { x.RevenueAccountId, x.ProjectId, x.ProjectCostCodeId }).Select(x => new JournalLineInput(x.Key.RevenueAccountId, invoice.InvoiceNumber, 0, x.Sum(y => y.NetAmount), ProjectId: x.Key.ProjectId, ProjectCostCodeId: x.Key.ProjectCostCodeId)));
         if (invoice.VatTotal > 0) journalLines.Add(new(vatPayable.Id, invoice.InvoiceNumber, 0, invoice.VatTotal));
+        if (invoice.TourismServiceTaxTotal > 0) journalLines.Add(new(tourismServiceTaxPayable!.Id, invoice.InvoiceNumber, 0, invoice.TourismServiceTaxTotal));
         await AddInventorySaleLinesAsync(
     request.OrganisationId,
     lines,
@@ -610,8 +641,29 @@ if (!controlAccounts.TryGetValue(
     private static SalesInvoiceLine CreateLine(
         SalesInvoiceLineRequest line,
         VatResult tax,
-        decimal exchangeRateToBase) =>
-        new()
+        decimal exchangeRateToBase,
+        string countryCode,
+        bool tourismServiceTaxRegistered,
+        DateOnly invoiceDate)
+    {
+        decimal transactionTst = 0m;
+        if (line.TourismServiceTaxApplies)
+        {
+            if (!countryCode.Equals("FJ", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Tourism Service Tax can only be applied by a Fiji organisation.");
+            if (!tourismServiceTaxRegistered)
+                throw new InvalidOperationException("Confirm the organisation's FRCS Tourism Service Tax registration before applying TST.");
+            if (line.TourismBookingDate is null)
+                throw new InvalidOperationException("Enter the tourism booking date before applying TST.");
+            var result = FijiTourismServiceTax.Calculate(
+                tax.Exclusive,
+                line.TourismBookingDate.Value,
+                invoiceDate,
+                line.VatTreatment);
+            transactionTst = result.TourismServiceTax.Amount;
+        }
+
+        return new()
         {
             Description = line.Description.Trim(),
             CustomerPurchaseOrderNumber = string.IsNullOrWhiteSpace(line.CustomerPurchaseOrderNumber)
@@ -621,18 +673,31 @@ if (!controlAccounts.TryGetValue(
             TransactionUnitPrice = line.UnitPrice,
             TransactionNetAmount = tax.Exclusive.Amount,
             TransactionVatAmount = tax.Vat.Amount,
-            TransactionGrossAmount = tax.Inclusive.Amount,
+            TransactionTourismServiceTaxAmount = transactionTst,
+            TransactionGrossAmount = tax.Inclusive.Amount + transactionTst,
             UnitPrice = decimal.Round(line.UnitPrice * exchangeRateToBase, 4, MidpointRounding.AwayFromZero),
             NetAmount = decimal.Round(tax.Exclusive.Amount * exchangeRateToBase, 2, MidpointRounding.AwayFromZero),
             VatAmount = decimal.Round(tax.Vat.Amount * exchangeRateToBase, 2, MidpointRounding.AwayFromZero),
-            GrossAmount = decimal.Round(tax.Inclusive.Amount * exchangeRateToBase, 2, MidpointRounding.AwayFromZero),
+            TourismServiceTaxAmount = decimal.Round(transactionTst * exchangeRateToBase, 2, MidpointRounding.AwayFromZero),
+            GrossAmount = decimal.Round((tax.Inclusive.Amount + transactionTst) * exchangeRateToBase, 2, MidpointRounding.AwayFromZero),
             VatTreatment = line.VatTreatment,
             VatRate = tax.Rate,
+            TourismServiceTaxApplies = line.TourismServiceTaxApplies,
+            TourismBookingDate = line.TourismBookingDate,
+            TourismServiceTaxRate = line.TourismServiceTaxApplies ? FijiTourismServiceTax.Rate : 0m,
             RevenueAccountId = line.RevenueAccountId,
             ProductItemId = line.ProductItemId,
             ProjectId = line.ProjectId,
             ProjectCostCodeId = line.ProjectCostCodeId
         };
+    }
+
+    private async Task<bool> IsTourismServiceTaxRegisteredAsync(
+        Guid organisationId,
+        CancellationToken cancellationToken) =>
+        await db.FiscalisationConfigurations.AsNoTracking().AnyAsync(
+            x => x.OrganisationId == organisationId && x.TourismServiceTaxRegistered,
+            cancellationToken);
 
     private async Task AddInventorySaleLinesAsync(
     Guid organisationId,
