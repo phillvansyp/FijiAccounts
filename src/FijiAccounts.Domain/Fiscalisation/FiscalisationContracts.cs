@@ -76,6 +76,19 @@ public interface IFiscalisationGateway
 
     Task<FiscalisationResult> RecoverLastResultAsync(
         CancellationToken cancellationToken = default);
+
+    Task<FiscalisationResult> FiscaliseAsync(
+        Guid organisationId,
+        Guid recordId,
+        FiscalInvoiceSubmission submission,
+        CancellationToken cancellationToken = default) =>
+        FiscaliseAsync(submission, cancellationToken);
+
+    Task<FiscalisationResult> RecoverLastResultAsync(
+        Guid organisationId,
+        Guid recordId,
+        CancellationToken cancellationToken = default) =>
+        RecoverLastResultAsync(cancellationToken);
 }
 
 public sealed class FiscalisationValidationException(string message)

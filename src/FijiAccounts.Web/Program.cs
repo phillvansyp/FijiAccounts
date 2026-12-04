@@ -132,6 +132,18 @@ builder.Services.AddAuthorizationBuilder()
         policy => policy.RequireRole(PlatformAdminAccessService.RoleName));
 
 builder.Services.AddHttpClient();
+builder.Services.AddOptions<FrcsVsdcOptions>()
+    .Bind(builder.Configuration.GetSection(FrcsVsdcOptions.SectionName))
+    .Validate(options => options.RequestTimeoutSeconds is >= 5 and <= 120,
+        "FrcsVms:RequestTimeoutSeconds must be between 5 and 120.")
+    .Validate(options => options.AllowedHosts.All(host =>
+            !string.IsNullOrWhiteSpace(host) &&
+            !host.Contains('/') &&
+            !host.Contains(':')),
+        "FrcsVms:AllowedHosts must contain host names only.")
+    .ValidateOnStart();
+var frcsVsdcEnabled = builder.Configuration.GetValue<bool>(
+    $"{FrcsVsdcOptions.SectionName}:Enabled");
 builder.Services.AddSingleton<SmtpEmailDeliveryService>();
 builder.Services.AddSingleton<MicrosoftGraphEmailDeliveryService>();
 builder.Services.AddSingleton<IEmailDeliveryService>(services =>
@@ -244,7 +256,11 @@ builder.Services.AddScoped<FiscalCreditNoteReversalSubmissionFactory>();
 builder.Services.AddScoped<FiscalisedSalesCreditNoteReversalPostingService>();
 builder.Services.AddScoped<FiscalSalesInvoiceVoidSubmissionFactory>();
 builder.Services.AddScoped<FiscalisedSalesInvoiceVoidPostingService>();
-if (builder.Environment.IsDevelopment())
+if (frcsVsdcEnabled)
+{
+    builder.Services.AddScoped<IFiscalisationGateway, FrcsVsdcFiscalisationGateway>();
+}
+else if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddScoped<IFiscalisationGateway, DevelopmentFiscalisationGateway>();
 }

@@ -34,8 +34,11 @@ E-SDC supports semi-connected operation.
   locks uncertain transport outcomes into recovery instead of risking a
   duplicate invoice.
 - A Development-only SDC simulator whose numbers, QR data and signed payloads
-  are explicitly marked simulated; non-Development environments reject all
-  submissions until a real accredited adapter is configured.
+  are explicitly marked simulated.
+- A disabled-by-default FRCS V-SDC Phase 3 adapter for the official v3 invoice
+  endpoint. It uses mutual TLS, the PAC header, a durable 32-character
+  RequestId, host allow-listing, redacted logging and request-id recovery after
+  an uncertain transport outcome.
 - An organisation fiscalisation-readiness page and durable submission register.
 - An invoice submission factory that maps transaction-currency gross line
   amounts, buyer TIN and split payments while refusing draft document numbers
@@ -75,9 +78,28 @@ E-SDC supports semi-connected operation.
   accepted and posted void states so interrupted work can be resumed without
   creating a duplicate fiscal document.
 
-The contracts intentionally contain no FRCS endpoint, certificate-store or
-wire-format assumptions. The official protocols are public, versioned and
-subject to change, and environment details must not be hard-coded.
+The domain contracts remain independent of FRCS endpoint, certificate-store
+and wire-format details. The web adapter owns those versioned concerns and
+requires the endpoint host and credentials to be supplied through deployment
+configuration.
+
+## Sandbox deployment configuration
+
+The adapter is off by default. Do not commit the PFX, PFX password or PAC.
+Supply them through the deployment secret store:
+
+```
+FrcsVms__Enabled=true
+FrcsVms__Credentials__frcs-sandbox__CertificatePath=/run/secrets/frcs-sandbox.pfx
+FrcsVms__Credentials__frcs-sandbox__CertificatePassword=<secret>
+FrcsVms__Credentials__frcs-sandbox__Pac=<secret>
+```
+
+In the organisation fiscalisation settings, use `frcs-sandbox` as the
+credential reference and the V-SDC URL issued in the FRCS environment
+parameters. The endpoint must use HTTPS and its host must appear in
+`FrcsVms:AllowedHosts`. Production hosts must be explicitly added during
+accreditation; they are not inferred from the Sandbox URL.
 
 ## Next integration gate
 
@@ -92,8 +114,8 @@ The external integration slice remains deferred until Account Island can:
 1. Register as a vendor in the FRCS Sandbox and obtain developer certificates.
 2. Capture the current VMS Phase 3 environment configuration and tax labels
    from the SDC rather than inventing or hard-coding them.
-3. Implement a versioned V-SDC adapter with mutual-certificate authentication,
-   status checks, invoice submission, timeout recovery and redacted logging.
+3. Validate the adapter against FRCS environment parameters, current tax labels
+   and the official Sandbox conformance cases.
 4. Execute FRCS test cases, prepare product documentation and complete both the
    technical and administrative accreditation reviews.
 

@@ -24,7 +24,11 @@ public sealed class FiscalisationOrchestratorService(
 
         try
         {
-            var result = await gateway.FiscaliseAsync(submission, cancellationToken);
+            var result = await gateway.FiscaliseAsync(
+                organisationId,
+                recordId,
+                submission,
+                cancellationToken);
             return await ApplyResultAsync(
                 userId, organisationId, recordId, result, cancellationToken);
         }
@@ -58,7 +62,10 @@ public sealed class FiscalisationOrchestratorService(
 
         try
         {
-            var result = await gateway.RecoverLastResultAsync(cancellationToken);
+            var result = await gateway.RecoverLastResultAsync(
+                organisationId,
+                recordId,
+                cancellationToken);
             if (result.Outcome == FiscalisationOutcome.Unknown)
             {
                 return record;
