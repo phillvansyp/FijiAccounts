@@ -82,6 +82,10 @@ public sealed class XeroReportingServiceTests
         var to = new DateOnly(2026, 10, 31);
         Assert.Equal("Reports/ProfitAndLoss?fromDate=2026-10-01&toDate=2026-10-31&paymentsOnly=false",
             XeroReportingService.Endpoint("profit-loss", from, to));
+        Assert.Equal("Reports/ProfitAndLoss?fromDate=2026-10-01&toDate=2026-10-31&paymentsOnly=true",
+            XeroReportingService.Endpoint("profit-loss", from, to, paymentsOnly: true));
+        Assert.Equal("Reports/BalanceSheet?date=2026-10-31&paymentsOnly=true",
+            XeroReportingService.Endpoint("balance-sheet", from, to, paymentsOnly: true));
         Assert.Equal("Reports/TrialBalance?date=2026-10-31&paymentsOnly=false",
             XeroReportingService.Endpoint("trial-balance", from, to));
         Assert.Equal("Reports", XeroReportingService.Endpoint("gst", from, to));

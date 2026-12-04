@@ -16,7 +16,7 @@
     <XeroDatasetDates OrganisationId="OrganisationId" Kind="@Kind" />
     @if (HasDateFilter)
     {
-        <EditForm Model="period" OnValidSubmit="LoadAsync" FormName="xero-source-report">
+        <EditForm Model="period" OnValidSubmit="RefreshAsync" FormName="xero-source-report">
             <div class="d-flex align-items-end flex-wrap gap-3 mb-3">
                 @if (HasStartDate)
                 {
@@ -27,7 +27,16 @@
                 <label>@(HasStartDate ? "To" : "As at")
                     <InputDate class="form-control" @bind-Value="period.To" />
                 </label>
-                <button class="btn btn-primary" type="submit" disabled="@loading">Update report</button>
+                @if (SupportsAccountingBasis)
+                {
+                    <label>Accounting basis
+                        <select class="form-select" @bind="paymentsOnly">
+                            <option value="false">Accrual</option>
+                            <option value="true">Cash</option>
+                        </select>
+                    </label>
+                }
+                <button class="btn btn-primary" type="submit" disabled="@loading">Refresh from Xero</button>
                 @if (result is not null)
                 {
                     <a class="btn btn-outline-secondary" href="@result.Source" target="_blank" rel="noopener">Open in Xero</a>
@@ -54,6 +63,10 @@
         @if (Kind == "gst" && result.TaxBasis is { } basis)
         {
             <p><strong>Xero GST basis</strong> @(basis == "PAYMENTS" ? "Payments basis" : basis == "INVOICE" ? "Invoice basis" : basis)</p>
+        }
+        @if (SupportsAccountingBasis)
+        {
+            <p><strong>Accounting basis</strong> @(paymentsOnly ? "Cash" : "Accrual")</p>
         }
         @if (result.Message is { } message)
         {
@@ -113,7 +126,9 @@
     private Period period = new();
     private XeroReportResult? result;
     private bool loading;
+    private bool paymentsOnly;
     private bool HasStartDate => Kind is "profit-loss" or "bank-summary" or "gst";
+    private bool SupportsAccountingBasis => Kind is "profit-loss" or "balance-sheet";
     private bool HasDateFilter => HasStartDate || Kind is "balance-sheet" or "trial-balance" or "receivables" or "payables";
     private string userId = "";
 
@@ -127,14 +142,19 @@
         await LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => LoadAsync(false);
+
+    private Task RefreshAsync() => LoadAsync(true);
+
+    private async Task LoadAsync(bool forceRefresh)
     {
         if (loading) return;
         loading = true;
         try
         {
             result = await XeroReports.ReadAsync(userId, OrganisationId, Kind,
-                HasStartDate ? period.From : period.To, period.To);
+                HasStartDate ? period.From : period.To, period.To,
+                paymentsOnly: paymentsOnly, forceRefresh: forceRefresh);
         }
         finally
         {

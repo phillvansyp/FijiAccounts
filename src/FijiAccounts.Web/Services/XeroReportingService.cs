@@ -29,7 +29,8 @@ public sealed class XeroReportingService(
             !db.XeroMigrations.Any(m => m.OrganisationId == organisationId && m.Status == XeroMigrationStatus.Complete), ct);
 
     public async Task<XeroReportResult> ReadAsync(
-        string userId, Guid organisationId, string kind, DateOnly from, DateOnly to, CancellationToken ct = default)
+        string userId, Guid organisationId, string kind, DateOnly from, DateOnly to, CancellationToken ct = default,
+        bool paymentsOnly = false, bool forceRefresh = false)
     {
         if (await access.GetReportDivisionScopeAsync(userId, organisationId, ct) is not null)
             return Empty(null, new Uri(ReportsPage), null, "This Xero report requires organisation-wide reporting access.");
@@ -45,15 +46,16 @@ public sealed class XeroReportingService(
         var leaseOwner = $"xero-report:{Guid.NewGuid():N}";
         var identityKey = (connection.Id, tenantId, "xero-report-identity");
         cache.TryGetValue<OrganisationInfo>(identityKey, out var identity);
-        var endpoint = Endpoint(kind, from, to);
+        var endpoint = Endpoint(kind, from, to, paymentsOnly);
         var reportKey = (connection.Id, tenantId, "xero-report",
             kind == "gst" ? $"gst:{from:yyyy-MM-dd}:{to:yyyy-MM-dd}" : endpoint ?? kind);
+        var retainedKind = paymentsOnly && kind is ("profit-loss" or "balance-sheet") ? $"{kind}:cash" : kind;
         cache.TryGetValue<XeroReportResult>(reportKey, out var saved);
         var copyFrom = kind is "profit-loss" or "bank-summary" or "gst" ? from : to;
         if (endpoint is not null && saved is null)
         {
             var retained = await db.XeroPeriodReports.AsNoTracking().SingleOrDefaultAsync(x =>
-                x.ConnectionId == connection.Id && x.TenantId == tenantId && x.Kind == kind &&
+                x.ConnectionId == connection.Id && x.TenantId == tenantId && x.Kind == retainedKind &&
                 x.PeriodFrom == copyFrom && x.PeriodTo == to, ct);
             if (retained is not null)
             {
@@ -63,7 +65,7 @@ public sealed class XeroReportingService(
                     saved = await MatchXeroBalanceSheetAsync(saved, organisationId, ct);
             }
         }
-        if (saved?.RetrievedAt is { } retrieved && now - retrieved < FreshFor)
+        if (!forceRefresh && saved?.RetrievedAt is { } retrieved && now - retrieved < FreshFor)
             return saved;
 
         var source = SourceLink(identity, kind, from, to);
@@ -148,10 +150,10 @@ public sealed class XeroReportingService(
             var result = ParseReport(payload, connected.XeroTenantName, source, identity?.TaxBasis, readAt);
             if (kind == "balance-sheet")
                 result = await MatchXeroBalanceSheetAsync(result, organisationId, ct);
-            var retained = await db.XeroPeriodReports.FindAsync(new object[] { connection.Id, tenantId, kind, copyFrom, to }, ct);
+            var retained = await db.XeroPeriodReports.FindAsync(new object[] { connection.Id, tenantId, retainedKind, copyFrom, to }, ct);
             if (retained is null)
                 db.XeroPeriodReports.Add(new XeroPeriodReport { ConnectionId = connection.Id, TenantId = tenantId,
-                    Kind = kind, PeriodFrom = copyFrom, PeriodTo = to, RetrievedAt = readAt, Payload = payload });
+                    Kind = retainedKind, PeriodFrom = copyFrom, PeriodTo = to, RetrievedAt = readAt, Payload = payload });
             else
             {
                 retained.RetrievedAt = readAt;
@@ -188,7 +190,7 @@ public sealed class XeroReportingService(
         }
     }
 
-    internal static string? Endpoint(string kind, DateOnly from, DateOnly to)
+    internal static string? Endpoint(string kind, DateOnly from, DateOnly to, bool paymentsOnly = false)
     {
         if (kind.Split(':') is [var direction, var external] && Guid.TryParseExact(external, "D", out var contactId) &&
             direction is "contact-receivables" or "contact-payables")
@@ -199,8 +201,8 @@ public sealed class XeroReportingService(
         var range = $"fromDate={from:yyyy-MM-dd}&toDate={to:yyyy-MM-dd}";
         return kind switch
         {
-            "profit-loss" => $"Reports/ProfitAndLoss?{range}&paymentsOnly=false",
-            "balance-sheet" => $"Reports/BalanceSheet?date={to:yyyy-MM-dd}&paymentsOnly=false",
+            "profit-loss" => $"Reports/ProfitAndLoss?{range}&paymentsOnly={paymentsOnly.ToString().ToLowerInvariant()}",
+            "balance-sheet" => $"Reports/BalanceSheet?date={to:yyyy-MM-dd}&paymentsOnly={paymentsOnly.ToString().ToLowerInvariant()}",
             "trial-balance" => $"Reports/TrialBalance?date={to:yyyy-MM-dd}&paymentsOnly=false",
             "bank-summary" => $"Reports/BankSummary?{range}",
             "budget" => $"Reports/BudgetSummary?date={to:yyyy-MM-dd}&periods=12&timeframe=1",
