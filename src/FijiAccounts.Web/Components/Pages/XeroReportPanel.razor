@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @inject XeroReportingService XeroReports
 @inject AuthenticationStateProvider Authentication
+@inject IJSRuntime JS
 
 <section class="detail-card">
     <header class="mb-3">
@@ -113,6 +114,53 @@
                 </table>
             </div>
         }
+
+        @if (result.Rows.Count > 0)
+        {
+            <div class="report-bottom-bar no-print mt-3">
+                <span>@(paymentsOnly ? "Cash" : "Accrual") basis · Retrieved from Xero</span>
+                <div class="d-flex gap-2">
+                    <details class="position-relative">
+                        <summary class="btn btn-outline-secondary">Save as</summary>
+                        <div class="position-absolute end-0 bg-white border rounded shadow p-2 mt-1"
+                             style="min-width: 230px; z-index: 20;">
+                            <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-start"
+                                    @onclick="SaveCurrentView">Save current view…</button>
+                            @if (savedViews.Count > 0)
+                            {
+                                <hr class="my-2" />
+                                <small class="text-muted d-block mb-1">Saved on this device</small>
+                                @foreach (var view in savedViews)
+                                {
+                                    <button type="button" class="btn btn-sm btn-link w-100 text-start"
+                                            @onclick="() => ApplySavedView(view)">
+                                        @view.Name
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </details>
+
+                    <details class="position-relative">
+                        <summary class="btn btn-primary">Export</summary>
+                        <div class="position-absolute end-0 bg-white border rounded shadow p-2 mt-1"
+                             style="min-width: 190px; z-index: 20;">
+                            <button type="button" class="btn btn-sm btn-link w-100 text-start"
+                                    onclick="window.print()">PDF</button>
+                            <button type="button" class="btn btn-sm btn-link w-100 text-start"
+                                    @onclick="ExportExcel">Excel</button>
+                            <button type="button" class="btn btn-sm btn-link w-100 text-start"
+                                    @onclick="ExportGoogleSheets">Google Sheets</button>
+                        </div>
+                    </details>
+                </div>
+            </div>
+        }
+
+        @if (actionMessage is not null)
+        {
+            <div class="alert alert-success no-print mt-2" role="status">@actionMessage</div>
+        }
     }
 </section>
 
@@ -131,6 +179,16 @@
     private bool SupportsAccountingBasis => Kind is "profit-loss" or "balance-sheet";
     private bool HasDateFilter => HasStartDate || Kind is "balance-sheet" or "trial-balance" or "receivables" or "payables";
     private string userId = "";
+    private List<SavedReportView> savedViews = [];
+    private string? actionMessage;
+    private string StorageKey => $"account-island:xero-report-views:{OrganisationId:D}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await ReloadSavedViews();
+        StateHasChanged();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -160,6 +218,98 @@
         {
             loading = false;
         }
+    }
+
+    private IReadOnlyList<SpreadsheetReportRow> ExportRows()
+    {
+        if (result is null) return [];
+        var rows = new List<SpreadsheetReportRow>
+        {
+            new([result.Title ?? Title], true),
+            new([result.Organisation ?? string.Empty]),
+            new([string.Join(" · ", result.Subtitles)]),
+            new([SupportsAccountingBasis ? (paymentsOnly ? "Cash basis" : "Accrual basis") : string.Empty]),
+            new([])
+        };
+        foreach (var row in result.Rows)
+        {
+            if (row.Kind == "Section" && !string.IsNullOrWhiteSpace(row.Title))
+                rows.Add(new([row.Title], true));
+            if (row.Cells.Count > 0)
+                rows.Add(new(row.Cells, row.Kind is "Header" or "SummaryRow"));
+        }
+        return rows;
+    }
+
+    private async Task ExportExcel()
+    {
+        if (result is null) return;
+        var content = ReportSpreadsheetExporter.CreateXlsx(result.Title ?? Title, ExportRows());
+        await JS.InvokeVoidAsync("accountIsland.downloadBase64", ExportFileName("xlsx"),
+            Convert.ToBase64String(content),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        actionMessage = "Excel report downloaded.";
+    }
+
+    private async Task ExportGoogleSheets()
+    {
+        if (result is null) return;
+        await JS.InvokeVoidAsync("accountIsland.openGoogleSheets",
+            ReportSpreadsheetExporter.CreateTsv(ExportRows()));
+        actionMessage = "A new Google Sheet opened and the report was copied. Press Ctrl+V in the sheet to insert it.";
+    }
+
+    private async Task SaveCurrentView()
+    {
+        var view = new SavedReportView
+        {
+            Name = $"{Title} {period.To:MMM yyyy}",
+            Kind = Kind,
+            From = period.From,
+            To = period.To,
+            PaymentsOnly = paymentsOnly
+        };
+        var name = await JS.InvokeAsync<string?>("accountIsland.saveReportView", StorageKey, view.Name, view);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        actionMessage = $"Saved “{name}” on this device.";
+        await ReloadSavedViews();
+    }
+
+    private async Task ReloadSavedViews()
+    {
+        try
+        {
+            savedViews = (await JS.InvokeAsync<SavedReportView[]>(
+                "accountIsland.getReportViews", StorageKey, Kind)).ToList();
+        }
+        catch (InvalidOperationException)
+        {
+            savedViews = [];
+        }
+    }
+
+    private async Task ApplySavedView(SavedReportView view)
+    {
+        period = new() { From = view.From, To = view.To };
+        paymentsOnly = view.PaymentsOnly;
+        actionMessage = $"Loaded “{view.Name}”.";
+        await LoadAsync(false);
+    }
+
+    private string ExportFileName(string extension)
+    {
+        var name = $"{result?.Organisation ?? "Xero"}-{Kind}-{period.From:yyyy-MM-dd}-{period.To:yyyy-MM-dd}";
+        var invalid = Path.GetInvalidFileNameChars().ToHashSet();
+        return new string(name.Select(character => invalid.Contains(character) ? '-' : character).ToArray()) + "." + extension;
+    }
+
+    private sealed class SavedReportView
+    {
+        public string Name { get; set; } = "";
+        public string Kind { get; set; } = "";
+        public DateOnly From { get; set; }
+        public DateOnly To { get; set; }
+        public bool PaymentsOnly { get; set; }
     }
 
     private sealed class Period
